@@ -1,0 +1,50 @@
+name: Android widget
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  widget:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Build app and isolated test APK
+        run: |
+          sdkmanager "build-tools;35.0.0" "platforms;android-35"
+          bash Android/build.sh debug
+          bash Android/build.sh test
+      - name: Enable KVM for the Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test pairing codec, encrypted cache, widget, restart and clean launch
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          disable-animations: true
+          script: bash Android/tests/device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-render
+          include-hidden-files: true
+          path: |
+            .build/android/connect.png
+            .build/android/connected.png
+            .build/android/widget.png
+          if-no-files-found: warn

@@ -1,0 +1,6 @@
+This application includes ZXing Core 3.5.3, Copyright ZXing authors.
+Licensed under the Apache License, Version 2.0. See ZXing-LICENSE.txt.
+https://github.com/zxing/zxing
+
+The OpenAI blossom is a mark of OpenAI. Other marks belong to their respective owners.
+Quota Rings is an independent project.

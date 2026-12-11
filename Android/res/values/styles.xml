@@ -1,0 +1,11 @@
+<resources>
+    <style name="Theme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">#101418</item>
+        <item name="android:colorAccent">#60E28B</item>
+        <item name="android:navigationBarColor">#101418</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+    <string name="description">四环显示 Mac 上的模型额度与余额</string>
+</resources>
