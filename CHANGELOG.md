@@ -6,6 +6,7 @@
 - 安卓使用 Android Keystore 加密保存配对和缓存。测试专用 APK 验证二维码、加密互通、篡改与重放拦截、缓存和组件渲染。
 - 项目代码采用 MIT 许可，APK 附带 ZXing 的 Apache-2.0 许可。GitHub 的 macOS 1.5.1 检查因运行机容量不足未能启动，工作流改用 Intel Mac 验证双架构包。
 - 增加 APK 发布签名工具和固定的证书指纹。首次云端构建缺少可用的 `sdkmanager` 命令，改为显式安装 Android SDK 及指定版本的构建工具。
+- Mac 配对窗口加入 iPhone 和 Android 切换，分别提供公开下载码和私密配对码。模拟器首次完成加密及渲染测试后，Android 桌面 Quickstep 的系统弹窗遮挡重启检查，改为等待应用控件就绪再截图。
 
 ## 1.5.1 · 2026-12-12
 

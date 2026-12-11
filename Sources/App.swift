@@ -344,7 +344,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(.separator())
         add(menu, "添加自定义网关…", #selector(addGateway))
-        add(menu, "连接 iPhone…", #selector(connectPhone))
+        add(menu, "连接手机…", #selector(connectPhone))
         if monitor.history.storageError { addInfo(menu, "历史保存出错，请检查本地存储") }
         add(menu, "在访达中显示历史数据库", #selector(showHistory))
         add(menu, "立即刷新", #selector(refresh))
