@@ -1,0 +1,53 @@
+name: Windows desktop
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile WPF desktop and installer
+        run: ./Windows/build.ps1
+      - name: Verify model attribution, persistence, encryption and rendering
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path ".build\QuotaRings-Windows.exe").Path
+          $image = Join-Path $PWD ".build\Windows-demo.png"
+          $test = Start-Process $exe -ArgumentList @('--verify', $image) -PassThru -Wait
+          if (Test-Path "$image.error") { Get-Content "$image.error" }
+          if ($test.ExitCode -ne 0 -or !(Test-Path $image)) { throw "Smoke test failed" }
+      - name: Test per-user installation and launch
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path ".build\QuotaRings-Windows.exe").Path
+          $setup = Start-Process $exe -PassThru
+          if (!$setup.WaitForExit(30000) -or $setup.ExitCode -ne 0) { throw "Installation failed" }
+          $target = Join-Path $env:LOCALAPPDATA "Programs\QuotaRings\QuotaRings.exe"
+          $shortcut = Join-Path ([Environment]::GetFolderPath("Programs")) "Quota Rings.lnk"
+          if (!(Test-Path $shortcut) -or (Get-FileHash $target).Hash -ne (Get-FileHash $exe).Hash) {
+            throw "Missing or mismatched installation"
+          }
+          for ($i = 0; $i -lt 20; $i++) {
+            $widget = Get-Process QuotaRings -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $target -and $_.MainWindowTitle -eq "Quota Rings" }
+            if ($widget) { break }
+            Start-Sleep -Seconds 1
+          }
+          if (!$widget) { throw "Desktop window did not open" }
+          $widget.CloseMainWindow() | Out-Null
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: QuotaRings-Windows
+          path: |
+            .build/QuotaRings-Windows.exe
+            .build/Windows-demo.png
+          if-no-files-found: error

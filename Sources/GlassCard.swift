@@ -1,0 +1,460 @@
+import AppKit
+
+struct RingSlot: Equatable {
+    let source: Source
+    let text: String?
+    let fraction: Double?
+    let dim: Bool
+    let hint: String
+    var period: String? = nil
+    var reset: Date? = nil
+
+    var caption: String {
+        let names: [Source: String] = [.codex: "Codex", .gemini: "Gemini", .partner: "Claude/GPT",
+                                       .claude: "Claude", .deepseek: "DeepSeek", .openRouter: "OpenRouter"]
+        let name = names[source] ?? String(source.name.prefix(9))
+        guard text != nil else { return name }
+        guard let period else { return name }
+        return name + " · " + (period == "5 小时" ? "5h" : period)
+    }
+}
+
+enum CardLayout {
+    case wide, compact
+    var size: NSSize { self == .wide ? NSSize(width: 428, height: 128) : NSSize(width: 214, height: 102) }
+    var centers: [CGFloat] { self == .wide ? [61, 163, 265, 367] : [31.5, 81.9, 132, 182.2] }
+    var radius: CGFloat { self == .wide ? 21 : 16.5 }
+}
+
+final class GlassCard: NSView, NSViewToolTipOwner {
+    static let base = CardLayout.wide.size
+    var style = CardLayout.wide {
+        didSet { drawing.style = style; needsLayout = true }
+    }
+    private let glass = NSVisualEffectView()
+    private let drawing = RingDrawing()
+    private var tracking: NSTrackingArea?
+    private var dragStart: NSPoint?
+    private var original: NSPoint?
+    private var dragSlot: Int?
+    private var holdTimer: Timer?
+    private var comparisonTimer: Timer?
+    private var dragged = false
+    private var lastScroll: TimeInterval = 0
+    private var lastWheelEvent: TimeInterval = 0
+    private var scrollDistance: CGFloat = 0
+    var exchange: ((Int, Int) -> Void)?
+    var cycle: ((Int, Int) -> Bool)?
+    var openMenu: ((NSEvent, Int?) -> Void)?
+    var didMove: (() -> Void)?
+    var moving: (() -> Void)?
+    var selected: Int? { didSet { drawing.selected = selected } }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        glass.appearance = NSAppearance(named: .darkAqua)
+        glass.material = .hudWindow
+        glass.blendingMode = .behindWindow
+        glass.state = .active
+        glass.wantsLayer = true
+        glass.layer?.masksToBounds = true
+        glass.layer?.cornerCurve = .continuous
+        addSubview(glass)
+        addSubview(drawing)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("模型剩余额度")
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        glass.frame = bounds
+        glass.layer?.cornerRadius = style.radius * bounds.width / style.size.width
+        drawing.frame = bounds
+        drawing.needsDisplay = true
+        window?.invalidateShadow()
+        installTips()
+    }
+
+    func update(_ slots: [RingSlot]) {
+        guard slots != drawing.slots else { return }
+        drawing.display(slots)
+        setAccessibilityValue(slots.map(\.hint).joined(separator: "，"))
+    }
+
+    private func installTips() {
+        removeAllToolTips()
+        let scale = bounds.width / style.size.width
+        let half: CGFloat = style == .wide ? 45 : 24
+        for x in style.centers {
+            let rect = NSRect(x: (x - half) * scale, y: 8 * scale, width: 2 * half * scale, height: bounds.height - 16 * scale)
+            addToolTip(rect, owner: self, userData: nil)
+        }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { self }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    private func index(at point: NSPoint) -> Int? {
+        guard bounds.contains(point) else { return nil }
+        let x = point.x * style.size.width / bounds.width
+        return style.centers.firstIndex { abs(x - $0) <= (style == .wide ? 50.9 : 25) }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let region = NSTrackingArea(rect: .zero, options: [.activeAlways, .mouseEnteredAndExited, .mouseMoved, .inVisibleRect],
+                                    owner: self, userInfo: nil)
+        addTrackingArea(region)
+        tracking = region
+    }
+
+    override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+    override func mouseMoved(with event: NSEvent) {
+        drawing.highlight(index(at: convert(event.locationInWindow, from: nil)))
+    }
+    override func mouseExited(with event: NSEvent) { drawing.highlight(nil) }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard event.momentumPhase.isEmpty, let i = index(at: convert(event.locationInWindow, from: nil)) else { return }
+        if event.phase == .began || event.timestamp - lastWheelEvent > 0.35 { scrollDistance = 0 }
+        lastWheelEvent = event.timestamp
+        if event.timestamp - lastScroll < 0.35 { return }
+        scrollDistance += event.scrollingDeltaY
+        guard abs(scrollDistance) >= (event.hasPreciseScrollingDeltas ? 10 : 0.5) else { return }
+        if cycle?(i, scrollDistance > 0 ? 1 : -1) == true {
+            drawing.pulse(i)
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        }
+        drawing.highlight(i)
+        lastScroll = event.timestamp
+        scrollDistance = 0
+    }
+
+    func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint,
+                       userData data: UnsafeMutableRawPointer?) -> String {
+        guard let i = index(at: point), i < drawing.slots.count else { return "" }
+        if selected != nil || drawing.comparing { return "" }
+        let slot = drawing.slots[i]
+        return slot.text == nil ? "\(slot.source.name) · 点击连接" : "\(slot.source.name) · 长按对比重置时间"
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        dragStart = NSEvent.mouseLocation
+        original = window?.frame.origin
+        dragSlot = event.modifierFlags.contains(.command) ? index(at: convert(event.locationInWindow, from: nil)) : nil
+        dragged = false
+        stopComparison()
+        guard dragSlot == nil else { return }
+        holdTimer = Timer.scheduledTimer(withTimeInterval: 0.42, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.compare() }
+        }
+    }
+
+    private func compare() {
+        guard dragStart != nil, !dragged else { return }
+        drawing.comparing = true
+        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+        comparisonTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.drawing.needsDisplay = true }
+        }
+    }
+
+    private func stopComparison() {
+        holdTimer?.invalidate()
+        holdTimer = nil
+        comparisonTimer?.invalidate()
+        comparisonTimer = nil
+        drawing.comparing = false
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let start = dragStart, let origin = original else { return }
+        let cursor = NSEvent.mouseLocation
+        let dx = cursor.x - start.x, dy = cursor.y - start.y
+        guard dragged || hypot(dx, dy) > (drawing.comparing ? 12 : 4) else { return }
+        if drawing.comparing { stopComparison() }
+        holdTimer?.invalidate()
+        dragged = true
+        if let dragSlot {
+            drawing.dragging = dragSlot
+            drawing.highlight(index(at: convert(event.locationInWindow, from: nil)))
+            return
+        }
+        window?.setFrameOrigin(NSPoint(x: origin.x + dx, y: origin.y + dy))
+        moving?()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard dragStart != nil else { return }
+        let destination = index(at: convert(event.locationInWindow, from: nil))
+        let wasComparing = drawing.comparing
+        stopComparison()
+        drawing.dragging = nil
+        if dragged, let from = dragSlot {
+            if let to = destination, to != from {
+                exchange?(from, to)
+                drawing.pulse(to)
+                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            }
+        } else if dragged { didMove?() }
+        else if !wasComparing {
+            drawing.highlight(nil)
+            if let destination { drawing.pulse(destination) }
+            openMenu?(event, destination)
+        }
+        dragSlot = nil
+        dragStart = nil
+        original = nil
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        drawing.highlight(nil)
+        openMenu?(event, nil)
+    }
+}
+
+private final class RingDrawing: NSView {
+    private static let blossom = Bundle.main.url(forResource: "OpenAI-Blossom", withExtension: "svg")
+        .flatMap(NSImage.init(contentsOf:))
+    var style = CardLayout.wide
+    private(set) var slots: [RingSlot] = []
+    var dragging: Int? { didSet { needsDisplay = true } }
+    var selected: Int? { didSet { needsDisplay = true } }
+    var comparing = false { didSet { needsDisplay = true } }
+    private var focused: Int?
+    private var lift = [CGFloat](repeating: 0, count: 4)
+    private var levels = [CGFloat](repeating: 0, count: 4)
+    private var animator: Timer?
+    private var lastFrame: TimeInterval = 0
+    private var pulseIndex: Int?
+    private var pulseStart: TimeInterval = 0
+    private let pulseDuration = 0.46
+    override var isFlipped: Bool { true }
+
+    func display(_ new: [RingSlot]) {
+        for i in new.indices where !slots.indices.contains(i) || slots[i].source != new[i].source || slots[i].fraction == nil {
+            levels[i] = new[i].fraction ?? 0
+        }
+        slots = new
+        animate()
+    }
+
+    func highlight(_ index: Int?) {
+        guard focused != index else { return }
+        focused = index
+        animate()
+    }
+
+    func pulse(_ index: Int) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        pulseIndex = index
+        pulseStart = ProcessInfo.processInfo.systemUptime
+        animate()
+    }
+
+    private func animate() {
+        needsDisplay = true
+        if animator != nil { return }
+        lastFrame = ProcessInfo.processInfo.systemUptime
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            advance(immediate: true)
+            return
+        }
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
+            MainActor.assumeIsolated { self.advance(immediate: false) }
+        }
+        animator = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func advance(immediate: Bool) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let dt = now - lastFrame
+        lastFrame = now
+        var changing = false
+        func tween(_ value: CGFloat, to goal: CGFloat, speed: CGFloat) -> CGFloat {
+            if immediate || abs(goal - value) < 0.0005 { return goal }
+            changing = true
+            return value + (goal - value) * (1 - exp(-speed * dt))
+        }
+        for i in slots.indices {
+            lift[i] = tween(lift[i], to: i == focused ? 1 : 0, speed: 23)
+            levels[i] = tween(levels[i], to: slots[i].fraction ?? 0, speed: 14)
+        }
+        if immediate || now - pulseStart >= pulseDuration { pulseIndex = nil }
+        if !changing && pulseIndex == nil { animator?.invalidate(); animator = nil }
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.saveGState()
+        ctx.scaleBy(x: bounds.width / style.size.width, y: bounds.height / style.size.height)
+        let rect = CGRect(origin: .zero, size: style.size)
+        let shape = CGPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerWidth: style.radius - 1.5, cornerHeight: style.radius - 1.5, transform: nil)
+        ctx.saveGState()
+        ctx.addPath(shape)
+        ctx.clip()
+        let tint = NSColor(srgbRed: 0.12, green: 0.13, blue: 0.14, alpha: 0.22)
+        ctx.setFillColor(tint.cgColor)
+        ctx.fill(rect)
+        let glaze = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                               colors: [NSColor.white.withAlphaComponent(0.035).cgColor,
+                                        NSColor.white.withAlphaComponent(0).cgColor,
+                                        NSColor.white.withAlphaComponent(0.028).cgColor] as CFArray,
+                               locations: [0, 0.55, 1])!
+        ctx.drawLinearGradient(glaze, start: .zero, end: CGPoint(x: rect.width, y: rect.height), options: [.drawsAfterEndLocation])
+        ctx.restoreGState()
+
+        // The hairline follows the glass perimeter, with brighter reflections at the shoulders.
+        ctx.saveGState()
+        ctx.addPath(shape)
+        ctx.setLineWidth(0.9)
+        ctx.replacePathWithStrokedPath()
+        ctx.clip()
+        let rim = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                             colors: [0.115, 0.042, 0.033, 0.055].map { NSColor.white.withAlphaComponent($0).cgColor } as CFArray,
+                             locations: [0, 0.17, 0.72, 1])!
+        ctx.drawLinearGradient(rim, start: .zero, end: CGPoint(x: 4, y: rect.height), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        ctx.restoreGState()
+
+        for (idx, x) in style.centers.enumerated() {
+            ctx.saveGState()
+            defer { ctx.restoreGState() }
+            let hover = comparing ? 1 : max(lift[idx], selected == idx ? 1 : 0)
+            let wide = style == .wide
+            let center = CGPoint(x: x, y: (wide ? 51.5 : 41.3) - 3 * hover)
+            if hover > 0.01, wide, slots.indices.contains(idx) {
+                let caption = slots[idx].caption as NSString
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.systemFont(ofSize: 10.5, weight: .medium),
+                    .foregroundColor: NSColor.white.withAlphaComponent(0.86 * hover)
+                ]
+                caption.draw(at: CGPoint(x: x - caption.size(withAttributes: attrs).width / 2, y: 105), withAttributes: attrs)
+            }
+            if dragging == idx { ctx.setAlpha(0.38) }
+            let scale = (wide ? 1.5 : 1) * (1 + 0.065 * hover)
+            ctx.translateBy(x: x, y: center.y)
+            ctx.scaleBy(x: scale, y: scale)
+            ctx.translateBy(x: -x, y: -center.y)
+            let circle = CGRect(x: x - 17.7, y: center.y - 17.7, width: 35.4, height: 35.4)
+            if pulseIndex == idx {
+                let t = min(1, (ProcessInfo.processInfo.systemUptime - pulseStart) / pulseDuration)
+                let radius = 1.5 + (wide ? 7.5 : 4.5) * (1 - pow(1 - t, 3))
+                ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.48 * (1 - t) * (1 - t)).cgColor)
+                ctx.setLineWidth(1.25 - 0.7 * t)
+                ctx.strokeEllipse(in: circle.insetBy(dx: -radius, dy: -radius))
+            }
+            ctx.setLineWidth(3.9)
+            ctx.setLineCap(.round)
+            ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.125 + 0.13 * hover).cgColor)
+            ctx.strokeEllipse(in: circle)
+            guard idx < slots.count, slots[idx].fraction != nil, let text = slots[idx].text else {
+                if hover > 0.01 && !comparing {
+                    ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.86 * hover).cgColor)
+                    ctx.setLineWidth(1.5)
+                    ctx.move(to: CGPoint(x: x - 5, y: center.y))
+                    ctx.addLine(to: CGPoint(x: x + 5, y: center.y))
+                    ctx.move(to: CGPoint(x: x, y: center.y - 5))
+                    ctx.addLine(to: CGPoint(x: x, y: center.y + 5))
+                    ctx.strokePath()
+                }
+                continue
+            }
+            let fraction = levels[idx]
+            let slot = slots[idx]
+            ctx.saveGState()
+            if slot.dim { ctx.setAlpha(0.5) }
+            let green = NSColor(srgbRed: 0.23, green: 0.86, blue: 0.39, alpha: 1)
+            let color = fraction > 0.2 ? green : (fraction > 0.1 ? NSColor.systemYellow : NSColor.systemRed)
+            if hover > 0.01 { ctx.setShadow(offset: .zero, blur: 5, color: color.withAlphaComponent(0.4 * hover).cgColor) }
+            ctx.setStrokeColor(color.cgColor)
+            if fraction >= 1 {
+                ctx.strokeEllipse(in: circle)
+            } else if fraction > 0 {
+                ctx.addArc(center: center, radius: 17.7, startAngle: -.pi/2,
+                           endAngle: -.pi/2 + 2 * .pi * fraction, clockwise: false)
+                ctx.strokePath()
+            }
+            ctx.setShadow(offset: .zero, blur: 0, color: nil)
+            if comparing, slot.period != nil {
+                let timer = NSImage(systemSymbolName: "timer", accessibilityDescription: nil)?
+                    .withSymbolConfiguration(.init(paletteColors: [.white]))
+                timer?.draw(in: CGRect(x: x - 8, y: center.y - 8, width: 16, height: 16), from: .zero,
+                            operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            } else { drawIcon(slot.source, center, ctx) }
+            var size: CGFloat = 10.5
+            var attributes: [NSAttributedString.Key: Any] = [
+                .foregroundColor: NSColor.white.withAlphaComponent(0.94),
+                .font: NSFont.systemFont(ofSize: size, weight: .medium),
+                .kern: -0.25
+            ]
+            let time = slot.reset == nil && fraction == 1 ? "已满" : ResetClock.compact(slot.reset)
+            let value = (comparing && slot.period != nil ? time : text) as NSString
+            while value.size(withAttributes: attributes).width > (wide ? 57 : 46) && size > 7 {
+                size -= 0.5
+                attributes[.font] = NSFont.systemFont(ofSize: size, weight: .medium)
+            }
+            let extent = value.size(withAttributes: attributes)
+            let labelY = center.y + (wide ? 31 - 2.5 * hover : 34.5)
+            value.draw(at: NSPoint(x: center.x - extent.width / 2, y: labelY - extent.height / 2), withAttributes: attributes)
+            ctx.restoreGState()
+        }
+        ctx.restoreGState()
+    }
+
+    private func drawIcon(_ source: Source, _ center: CGPoint, _ ctx: CGContext) {
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        ctx.translateBy(x: center.x, y: center.y)
+        let white = NSColor.white.withAlphaComponent(0.95)
+        ctx.setFillColor(white.cgColor)
+        ctx.setStrokeColor(white.cgColor)
+        switch source {
+        case .gemini:
+            ctx.move(to: CGPoint(x: 0, y: -9.4))
+            for _ in 0..<4 {
+                ctx.addCurve(to: CGPoint(x: 9.4, y: 0), control1: CGPoint(x: 1.25, y: -3.5),
+                             control2: CGPoint(x: 3.5, y: -1.25))
+                ctx.rotate(by: .pi / 2)
+            }
+            ctx.closePath()
+            ctx.fillPath()
+        case .partner, .claude:
+            ctx.setLineCap(.round)
+            ctx.setLineWidth(1.85)
+            for i in 0..<12 {
+                ctx.move(to: CGPoint(x: 0, y: 0))
+                ctx.addLine(to: CGPoint(x: i.isMultiple(of: 3) ? 1.3 : 0.2, y: i.isMultiple(of: 2) ? -8.1 : -7.2))
+                ctx.strokePath()
+                ctx.rotate(by: .pi / 6)
+            }
+        case .codex:
+            // The official artwork has a half-width mark centered in transparent clear space.
+            Self.blossom?.draw(in: CGRect(x: -21.5, y: -21.5, width: 43, height: 43), from: .zero,
+                               operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        case .gateway:
+            let nodes = [CGPoint(x: 0, y: -6), CGPoint(x: -6.2, y: 4.7), CGPoint(x: 6.2, y: 4.7)]
+            ctx.setLineWidth(1.7)
+            ctx.addLines(between: nodes)
+            ctx.closePath()
+            ctx.strokePath()
+            for point in nodes {
+                ctx.fillEllipse(in: CGRect(x: point.x - 2.8, y: point.y - 2.8, width: 5.6, height: 5.6))
+            }
+        case .deepseek, .openRouter:
+            let symbol = source == .deepseek ? "water.waves" : "arrow.triangle.branch"
+            let width: CGFloat = 17
+            guard let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [white])) else { return }
+            let h = icon.size.height * width / icon.size.width
+            let r = CGRect(x: -width / 2, y: -h / 2, width: width, height: h)
+            icon.draw(in: r, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+    }
+}

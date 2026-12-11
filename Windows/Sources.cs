@@ -1,0 +1,258 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using Map = System.Collections.Generic.Dictionary<string, object>;
+
+namespace QuotaRings
+{
+    static class Sources
+    {
+        static readonly HttpClient Http = new HttpClient(new HttpClientHandler {
+            AllowAutoRedirect = false, UseCookies = false, UseDefaultCredentials = false
+        }) { Timeout = TimeSpan.FromSeconds(12), MaxResponseContentBufferSize = 8 * 1024 * 1024 };
+
+        public static long Now { get { return DateTimeOffset.UtcNow.ToUnixTimeSeconds(); } }
+
+        public static string Normalize(string input)
+        {
+            var url = input.Trim().TrimEnd('/');
+            if (!url.Contains("://")) url = "https://" + url;
+            Uri parsed;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out parsed) || parsed.Scheme != "https"
+                || parsed.UserInfo != "" || parsed.Query != "" || parsed.Fragment != "" || url.Contains("\\"))
+                throw new InvalidDataException("请使用不含账号和参数的 HTTPS 地址");
+            return url.EndsWith("/v1") ? url.Substring(0, url.Length - 3) : url;
+        }
+
+        public static async Task<Archive> Fetch(Profile profile)
+        {
+            if (profile.Local) return await Task.Run(() => LocalCodex());
+            var server = Normalize(profile.Server);
+            var automatic = profile.Mode == 0 && String.IsNullOrEmpty(profile.Route);
+            var routes = automatic ? new[] { "/api/stats", "/api/usage/token/", "/v1/usage", "/user/balance", "/api/v1/credits" }
+                                   : new[] { profile.Route };
+            foreach (var route in routes)
+            {
+                if (String.IsNullOrEmpty(route) || !Regex.IsMatch(route, @"^/[a-zA-Z0-9_~./-]+\z")
+                    || route.StartsWith("//") || route.Contains(".."))
+                    throw new InvalidDataException("填写以 / 开头的额度查询路径");
+                using (var req = new HttpRequestMessage(HttpMethod.Get, server + route))
+                {
+                    var key = profile.Key();
+                    if (key.Any(Char.IsWhiteSpace)) throw new InvalidDataException("请检查密钥");
+                    req.Headers.Add(profile.ApiHeader ? "x-api-key" : "Authorization", profile.ApiHeader ? key : "Bearer " + key);
+                    using (var response = await Http.SendAsync(req))
+                    {
+                        if (!response.IsSuccessStatusCode)
+                        {
+                            var code = (int)response.StatusCode;
+                            if (automatic && new[] { 401, 403, 404, 405 }.Contains(code)) continue;
+                            throw new InvalidDataException("额度查询失败 · HTTP " + code);
+                        }
+                        var text = await response.Content.ReadAsStringAsync();
+                        try
+                        {
+                            var result = Decode(profile, Storage.Json().Deserialize<Map>(text));
+                            profile.Route = route;
+                            return result;
+                        }
+                        catch (ArgumentException) { if (!automatic) throw; }
+                        catch (InvalidDataException) { if (!automatic) throw; }
+                    }
+                }
+            }
+            throw new InvalidDataException("请检查密钥或指定额度查询路径和字段");
+        }
+
+        static object Field(object node, string path)
+        {
+            if (String.IsNullOrWhiteSpace(path)) return null;
+            foreach (var key in path.Split('.'))
+            {
+                var dict = node as Map;
+                var list = node as System.Collections.IList;
+                int index;
+                if (dict != null && dict.TryGetValue(key, out node)) continue;
+                if (list == null || !Int32.TryParse(key, out index) || index < 0 || index >= list.Count) return null;
+                node = list[index];
+            }
+            return node;
+        }
+
+        static IEnumerable<Map> Rows(Map map, string path)
+        {
+            return (Field(map, path) as System.Collections.IList ?? new object[0]).OfType<Map>();
+        }
+
+        static double? Number(object value)
+        {
+            double result;
+            if (!Double.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out result) || Double.IsNaN(result) || Double.IsInfinity(result)) return null;
+            return result;
+        }
+
+        static long? Count(object map, string path)
+        {
+            var n = Number(Field(map, path));
+            if (!n.HasValue || n < 0 || n > 1000000000000000 || Math.Truncate(n.Value) != n) return null;
+            return (long)n.Value;
+        }
+
+        static double Required(object map, string path)
+        {
+            var n = Number(Field(map, path));
+            if (!n.HasValue) throw new InvalidDataException("额度字段缺失");
+            return n.Value;
+        }
+
+        static double Remaining(double used, double limit)
+        {
+            if (limit <= 0 || used < 0) throw new InvalidDataException("缺少有效额度上限");
+            return Math.Max(0, 100 * (1 - used / limit));
+        }
+
+        public static Archive Decode(Profile p, Map obj)
+        {
+            var a = new Archive { Updated = Now, Label = "剩余额度" };
+            if (p.Mode != 0)
+            {
+                double value = Required(obj, p.Field);
+                if (p.Mode == 2 || p.Mode == 3)
+                {
+                    var limit = Number(p.Limit) ?? Required(obj, p.Limit);
+                    value = Remaining(p.Mode == 2 ? value : limit - value, limit);
+                }
+                if (p.Mode == 4 || p.Mode == 5) a.Unit = p.Mode == 4 ? "¥" : "$";
+                a.Value = value;
+            }
+            else if (Field(obj, "current_user.daily_limit") != null || Field(obj, "current_user.daily_credit_limit") != null)
+            {
+                if (Object.Equals(Field(obj, "is_logged_in"), false) || Object.Equals(Field(obj, "current_user.is_disabled"), true))
+                    throw new InvalidDataException("网关未授权");
+                var tokenLimit = Number(Field(obj, "current_user.daily_limit")) ?? 0;
+                var creditLimit = Number(Field(obj, "current_user.daily_credit_limit")) ?? 0;
+                double tokens = tokenLimit > 0 ? Remaining(Required(obj, "today_used_tokens"), tokenLimit) : 101;
+                double credit = creditLimit > 0 ? Remaining(Required(obj, "today_credit"), creditLimit) : 101;
+                a.Value = Math.Min(tokens, credit);
+                a.Label = tokens <= credit ? "每日 Token" : "每日 Credit";
+                AddDays(a, obj);
+            }
+            else if (Field(obj, "balance_infos.0.total_balance") != null)
+            {
+                var row = Rows(obj, "balance_infos").OrderByDescending(r => Number(Field(r, "total_balance"))).First();
+                a.Value = Required(row, "total_balance");
+                a.Unit = (string)Field(row, "currency") == "CNY" ? "¥" : "$";
+            }
+            else
+            {
+                var data = Field(obj, "data") as Map ?? obj;
+                if (data == null || Object.Equals(Field(data, "unlimited_quota"), true)) throw new InvalidDataException();
+                if (data.ContainsKey("total_credits"))
+                {
+                    a.Value = Required(data, "total_credits") - Required(data, "total_usage");
+                    a.Unit = "$";
+                }
+                else if (data.ContainsKey("total_granted"))
+                {
+                    double cap = Required(data, "total_granted");
+                    a.Value = Remaining(cap - Required(data, "total_available"), cap);
+                }
+                else if (data.ContainsKey("quota"))
+                    a.Value = Remaining(Required(data, "quota.used"), Required(data, "quota.limit"));
+                else
+                {
+                    var unit = Field(data, "currency") as string;
+                    if (unit != "CNY" && unit != "USD") throw new InvalidDataException("无法识别余额币种");
+                    a.Unit = unit == "CNY" ? "¥" : "$";
+                    a.Value = Required(data, "balance");
+                }
+            }
+            if (a.Unit != "%") a.Label = "账户余额";
+            else if (a.Value < 0 || a.Value > 100) throw new InvalidDataException("未找到有效百分比");
+            return a;
+        }
+
+        static void AddDay(Archive a, string day, long? tokens, long? requests)
+        {
+            DateTime date;
+            if (!DateTime.TryParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date)
+                || !tokens.HasValue || requests > Int32.MaxValue) return;
+            a.Days[day] = new DailyUsage { Tokens = tokens.Value, Requests = (int?)requests };
+        }
+
+        static void AddDays(Archive a, Map obj)
+        {
+            foreach (var row in Rows(obj, "daily_summaries"))
+                AddDay(a, Field(row, "date") as string, Count(row, "total_tokens"), Count(row, "request_count"));
+            AddDay(a, Field(obj, "current_date") as string, Count(obj, "today_used_tokens"), Count(obj, "today_requests"));
+            var zone = Field(obj, "timezone") as string;
+            var latest = DateTimeOffset.MinValue;
+            foreach (var row in Rows(obj, "recent_logs"))
+            {
+                var status = Count(row, "status_code");
+                var count = Count(row, "total_tokens");
+                var model = Field(row, "model") as string;
+                var id = Convert.ToString(Field(row, "id"), CultureInfo.InvariantCulture);
+                DateTimeOffset stamp;
+                if (!status.HasValue || status < 200 || status >= 300 || !count.HasValue ||
+                    String.IsNullOrWhiteSpace(model) || model.Length > 120 || model.Any(Char.IsControl)
+                    || model.StartsWith("sk-") || model.StartsWith("Bearer ") || String.IsNullOrEmpty(id)
+                    || !DateTimeOffset.TryParse(Field(row, "timestamp") as string, CultureInfo.InvariantCulture,
+                        DateTimeStyles.None, out stamp)) continue;
+                if (zone == "Asia/Shanghai") stamp = stamp.ToOffset(TimeSpan.FromHours(8));
+                if (zone == "UTC") stamp = stamp.ToUniversalTime();
+                if (stamp > latest) { latest = stamp; a.Model = model; }
+                DailyUsage day;
+                if (a.Days.TryGetValue(stamp.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), out day))
+                    day.Calls[Storage.Hash(id)] = new UsageCall { Model = model, Tokens = count.Value };
+            }
+        }
+
+        static Archive LocalCodex()
+        {
+            var root = Environment.GetEnvironmentVariable("CODEX_HOME");
+            if (String.IsNullOrEmpty(root)) root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
+            var folder = new DirectoryInfo(Path.Combine(root, "sessions"));
+            if (!folder.Exists) throw new InvalidDataException("打开 Codex 后再试");
+            var files = folder.EnumerateFiles("rollout-*.jsonl", SearchOption.AllDirectories)
+                .OrderByDescending(f => f.LastWriteTimeUtc).Take(6);
+            foreach (var file in files)
+            {
+                string text;
+                using (var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    stream.Position = Math.Max(0, stream.Length - 524288);
+                    using (var reader = new StreamReader(stream, Encoding.UTF8)) text = reader.ReadToEnd();
+                }
+                foreach (var line in text.Split('\n').Reverse().Where(s => s.Length < 65536 && s.Contains("\"token_count\"")))
+                {
+                    Map evt;
+                    try { evt = Storage.Json().Deserialize<Map>(line); } catch (ArgumentException) { continue; }
+                    if (Field(evt, "payload.type") as string != "token_count") continue;
+                    DateTimeOffset at;
+                    if (!DateTimeOffset.TryParse(Field(evt, "timestamp") as string, out at)) continue;
+                    var best = new Archive { Updated = at.ToUnixTimeSeconds(), Value = 101 };
+                    foreach (var field in new[] { "primary", "secondary" })
+                    {
+                        var quota = Field(evt, "payload.rate_limits." + field);
+                        var used = Number(Field(quota, "used_percent"));
+                        var reset = Count(quota, "resets_at");
+                        if (!used.HasValue || used < 0 || used > 100 || reset <= Now || 100 - used >= best.Value) continue;
+                        best.Value = 100 - used.Value;
+                        best.Label = Count(quota, "window_minutes") == 10080 ? "每周额度" : "当前额度";
+                        if (reset.HasValue) best.Reset = DateTimeOffset.FromUnixTimeSeconds(reset.Value).LocalDateTime.ToString("MM-dd HH:mm");
+                    }
+                    if (best.Value <= 100) return best;
+                }
+            }
+            throw new InvalidDataException("等待 Codex 上报有效额度");
+        }
+    }
+}

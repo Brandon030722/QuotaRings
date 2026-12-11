@@ -1,0 +1,13 @@
+.build/
+.DS_Store
+*.sqlite3*
+*.db
+*.env
+*.p12
+*.key
+*.mobileprovision
+*.log
+**/bin/
+**/obj/
+/Preview.png
+/Detail.png

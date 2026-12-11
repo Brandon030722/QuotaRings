@@ -1,0 +1,522 @@
+import AppKit
+
+@MainActor
+final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    let monitor = Monitor()
+    private let inspector = DetailPanel()
+    private let gatewayEditor = GatewayEditor()
+    let card = GlassCard(frame: NSRect(origin: .zero, size: GlassCard.base))
+    private let defaults = UserDefaults.standard
+    private let panel = NSPanel(contentRect: NSRect(origin: .zero, size: GlassCard.base),
+                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    private var status: NSStatusItem!
+    private var current: [Source] = []
+    private var sources: [Source] {
+        let stored = defaults.stringArray(forKey: "slots")?.compactMap(Source.init(rawValue:)) ?? []
+        var result: [Source]
+        if stored.count == 4 && Set(stored).count == 4 {
+            result = stored
+        } else {
+            result = [.codex, .gemini, .partner, .deepseek]
+            let additional: [Source] = GatewayCatalog.profiles.map(\.source) + [.claude, .openRouter]
+            for id in additional where monitor.readings[id] != nil {
+                if let empty = result.lastIndex(where: { monitor.readings[$0] == nil }) { result[empty] = id }
+            }
+        }
+        if defaults.bool(forKey: "follow"), let id = monitor.recent?.source, monitor.readings[id] != nil {
+            if let found = result.firstIndex(of: id) { result.swapAt(0, found) }
+            else { result.insert(id, at: 0); result.removeLast() }
+        }
+        return result
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+        let menu = NSMenu()
+        let edit = NSMenu()
+        for (name, action, key) in [("剪切", "cut:", "x"), ("复制", "copy:", "c"), ("粘贴", "paste:", "v"), ("全选", "selectAll:", "a")] {
+            edit.addItem(withTitle: name, action: NSSelectorFromString(action), keyEquivalent: key)
+        }
+        menu.addItem(withTitle: "编辑", action: nil, keyEquivalent: "").submenu = edit
+        NSApp.mainMenu = menu
+        status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        status.button?.image = NSImage(systemSymbolName: "circle.dashed.inset.filled", accessibilityDescription: "模型额度")
+        let statusMenu = NSMenu()
+        statusMenu.delegate = self
+        status.menu = statusMenu
+
+        panel.title = "Quota Rings"
+        panel.contentView = card
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.acceptsMouseMovedEvents = true
+        panel.hasShadow = true
+        panel.isMovableByWindowBackground = false
+        panel.animationBehavior = .none
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+        applyLevel()
+        card.style = defaults.bool(forKey: "compact") ? .compact : .wide
+        changeSize(max(1, defaults.double(forKey: "scale")))
+        if let location = defaults.string(forKey: "origin") {
+            var point = NSPointFromString(location)
+            let lastHeight = defaults.double(forKey: "height")
+            point.y += (lastHeight > 0 ? lastHeight : 102 * defaults.double(forKey: "scale")) - panel.frame.height
+            panel.setFrameOrigin(point)
+            constrain()
+        } else { restorePosition() }
+        card.didMove = { [weak self] in self?.constrain() }
+        card.moving = { [weak self] in self?.positionDetails() }
+        inspector.onDismiss = { [weak self] in self?.card.selected = nil }
+        card.cycle = { [weak self] index, direction in self?.cycleWindow(index, direction) ?? false }
+        card.exchange = { [weak self] from, to in
+            guard let self, self.current.indices.contains(from), self.current.indices.contains(to) else { return }
+            var list = self.current
+            list.swapAt(from, to)
+            self.saveOrder(list)
+        }
+        card.openMenu = { [weak self] event, index in
+            guard let self else { return }
+            if let index, self.current.indices.contains(index) {
+                self.showDetails(for: self.current[index])
+                return
+            }
+            if !self.inspector.isPinned { self.inspector.hide() }
+            let menu = NSMenu()
+            self.populate(menu)
+            NSMenu.popUpContextMenu(menu, with: event, for: self.card)
+        }
+        monitor.onChange = { [weak self] in self?.render() }
+        render()
+        panel.orderFrontRegardless()
+        monitor.start()
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(refresh),
+                                                          name: NSWorkspace.didWakeNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(constrain),
+                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        reveal()
+        return true
+    }
+
+    private func applyLevel() {
+        let desktop = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
+        panel.level = defaults.bool(forKey: "float") ? .floating : desktop
+    }
+
+    @objc private func constrain() {
+        let point = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
+        guard let area = NSScreen.screens.first(where: { $0.frame.contains(point) })?.visibleFrame else {
+            restorePosition()
+            return
+        }
+        var origin = panel.frame.origin
+        origin.x = max(area.minX, min(origin.x, area.maxX - panel.frame.width))
+        origin.y = max(area.minY, min(origin.y, area.maxY - panel.frame.height))
+        panel.setFrameOrigin(origin)
+        defaults.set(NSStringFromPoint(origin), forKey: "origin")
+        defaults.set(panel.frame.height, forKey: "height")
+        positionDetails()
+    }
+
+    @objc private func restorePosition() {
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        let area = screen.visibleFrame
+        let origin = NSPoint(x: area.minX + 24, y: area.maxY - panel.frame.height - 24)
+        panel.setFrameOrigin(origin)
+        defaults.set(NSStringFromPoint(origin), forKey: "origin")
+        defaults.set(panel.frame.height, forKey: "height")
+        positionDetails()
+    }
+
+    private func changeSize(_ scale: CGFloat) {
+        let size = card.style.size
+        let viewSize = NSSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
+        let anchor = NSPoint(x: panel.frame.minX, y: panel.frame.maxY - viewSize.height)
+        panel.setFrame(NSRect(origin: anchor, size: viewSize), display: true)
+        defaults.set(scale, forKey: "scale")
+    }
+
+    private func details(_ source: Source) -> [String] {
+        var lines = [String]()
+        if let model = monitor.activities[source] {
+            lines.append("最近使用 · " + model.model + " · " + Self.dateTime.string(from: model.time))
+        }
+        if let sample = monitor.readings[source] {
+            if sample.stale { lines.append("上次读数 · 等待更新") }
+            for meter in sample.meters {
+                var title = "\(meter.name)剩余 \(meter.text)"
+                if let reset = meter.reset {
+                    title += meter.expired ? " · 等待重置确认" : " · \(Self.dateTime.string(from: reset)) 重置"
+                }
+                lines.append(title)
+                if let used = meter.used, let total = meter.total {
+                    lines.append("已用 \(used.formatted()) / \(total.formatted())")
+                }
+            }
+            for balance in sample.balances { lines.append("余额 \(balance.text) \(balance.currency)") }
+            if let note = sample.note { lines.append(note) }
+            lines.append("更新于 \(Self.time.string(from: sample.updated))")
+        }
+        if let message = monitor.messages[source] { lines.append(message) }
+        else if monitor.readings[source] == nil {
+            lines.append(source == .claude && ClaudeBridge.connected ? "等待 Claude Code 会话上报" : source.setupHint)
+        }
+        return lines
+    }
+
+    private static let dateTime: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "M月d日 HH:mm"
+        return f
+    }()
+    private static let time: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return f
+    }()
+
+    private func displayValue(_ id: Source) -> Reading? {
+        guard var reading = monitor.readings[id] else { return nil }
+        if let name = defaults.string(forKey: "window." + id.rawValue),
+           let selected = reading.meters.first(where: { $0.name == name }) {
+            reading.meters = [selected]
+        }
+        return reading
+    }
+
+    private func detailData(_ id: Source) -> DetailData {
+        let value = monitor.readings[id]
+        let display = displayValue(id)
+        let meter = display?.primary
+        let preference = defaults.string(forKey: "window." + id.rawValue)
+        let automatic = !(value?.meters.contains { $0.name == preference } ?? false)
+        let waiting = id == .claude && ClaudeBridge.connected && value == nil
+        return DetailData(source: id, reading: value, selected: meter, activity: monitor.activities[id],
+                          message: monitor.messages[id] ?? (waiting ? "等待 Claude Code 会话上报" : nil),
+                          updating: monitor.isRefreshing(id), automatic: automatic,
+                          history: display?.metric.map { monitor.history.points(for: id, window: $0, hours: 720) } ?? [],
+                          daily: monitor.history.days[id] ?? [], breakdowns: monitor.history.breakdowns[id] ?? [:])
+    }
+
+    private func anchor(_ index: Int) -> CGFloat {
+        card.style.centers[index] * card.bounds.width / card.style.size.width
+    }
+
+    private func positionDetails() {
+        guard let id = inspector.source else { return }
+        guard let index = current.firstIndex(of: id) else { inspector.hide(); return }
+        card.selected = index
+        inspector.reposition(anchor: anchor(index))
+    }
+
+    private func showDetails(for id: Source) {
+        guard inspector.source != id, let index = current.firstIndex(of: id) else { inspector.hide(); return }
+        let model = DetailModel(detailData(id))
+        model.reload = { [weak self] in self?.monitor.refresh(id) }
+        model.select = { [weak self] name in self?.setWindow(name, for: id) }
+        model.configure = { [weak self] in
+            guard let self else { return }
+            self.inspector.hide()
+            if id == .claude { self.claude() }
+            else if id.isGateway { self.editGateway(GatewayCatalog.profile(id)) }
+            else { self.editKey(for: id) }
+        }
+        model.addGateway = { [weak self] in
+            self?.inspector.hide()
+            self?.editGateway(nil, replacing: id)
+        }
+        model.replace = { [weak self] replacement in
+            guard let self, replacement != id, let slot = self.current.firstIndex(of: id) else { return }
+            var list = self.current
+            if let existing = list.firstIndex(of: replacement) { list.swapAt(existing, slot) }
+            else { list[slot] = replacement }
+            self.inspector.hide()
+            self.saveOrder(list)
+            self.showDetails(for: replacement)
+        }
+        card.selected = index
+        inspector.show(model, beside: panel, anchor: anchor(index))
+    }
+
+    func render() {
+        let previous = current
+        current = sources
+        let slots = current.map { id -> RingSlot in
+            let value = displayValue(id)
+            let hint = ([id.name] + details(id)).joined(separator: "\n")
+            return RingSlot(source: id, text: value?.value, fraction: value?.fraction, dim: value?.stale ?? false,
+                            hint: hint, period: value?.primary?.name, reset: value?.primary?.reset)
+        }
+        card.update(slots)
+        if let id = inspector.source {
+            if previous != current { positionDetails() }
+            inspector.update(detailData(id))
+        }
+        status.button?.toolTip = slots.map { "\($0.source.name)  \($0.text ?? "—")" }.joined(separator: "\n")
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) { populate(menu) }
+
+    @discardableResult
+    private func add(_ menu: NSMenu, _ title: String, _ selector: Selector? = nil, object: Any? = nil,
+                     checked: Bool = false) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: selector, keyEquivalent: "")
+        item.target = self
+        item.representedObject = object
+        item.state = checked ? .on : .off
+        if selector == nil { item.isEnabled = false }
+        menu.addItem(item)
+        return item
+    }
+
+    private func branch(_ menu: NSMenu, _ title: String) -> NSMenu {
+        let child = NSMenu(title: title)
+        let item = add(menu, title)
+        item.isEnabled = true
+        item.submenu = child
+        return child
+    }
+
+    private func addInfo(_ menu: NSMenu, _ text: String) {
+        let item = add(menu, text)
+        let label = NSTextField(labelWithString: text)
+        let isValue = text.contains("剩余") || text.hasPrefix("余额 ")
+        label.font = .systemFont(ofSize: 13, weight: isValue ? .medium : .regular)
+        label.textColor = isValue ? .labelColor : .labelColor.withAlphaComponent(0.78)
+        label.lineBreakMode = .byTruncatingMiddle
+        label.sizeToFit()
+        let width = min(480, label.frame.width + 32)
+        let wrapper = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 24))
+        label.frame = NSRect(x: 14, y: 4, width: width - 28, height: 17)
+        label.autoresizingMask = [.width]
+        wrapper.addSubview(label)
+        item.view = wrapper
+    }
+
+    private func fillDetails(_ menu: NSMenu, _ id: Source) {
+        for line in details(id) { addInfo(menu, line) }
+        if let meters = monitor.readings[id]?.meters, meters.count > 1 {
+            let list = branch(menu, "圆环显示的额度")
+            let key = "window." + id.rawValue
+            let choice = defaults.string(forKey: key)
+            add(list, "剩余较少的一项", #selector(selectWindow(_:)), object: [id.rawValue, ""],
+                checked: !meters.contains { $0.name == choice })
+            for meter in meters {
+                add(list, meter.name, #selector(selectWindow(_:)), object: [id.rawValue, meter.name], checked: meter.name == choice)
+            }
+        }
+        if let models = monitor.readings[id]?.models, !models.isEmpty {
+            let list = branch(menu, id == .codex ? "其他额度组" : "共用额度的模型（\(models.count)）")
+            for name in models { addInfo(list, name) }
+        }
+        if id == .deepseek || id == .openRouter {
+            menu.addItem(.separator())
+            add(menu, "设置 API 密钥…", #selector(editKey(_:)), object: id)
+        } else if id.isGateway {
+            menu.addItem(.separator())
+            add(menu, "编辑网关…", #selector(configureGateway(_:)), object: id)
+            add(menu, "移除网关…", #selector(removeGateway(_:)), object: id)
+        } else if id == .claude {
+            menu.addItem(.separator())
+            add(menu, ClaudeBridge.connected ? "断开 Claude Code 状态栏…" : "连接 Claude Code 状态栏…", #selector(claude))
+        }
+    }
+
+    private func populate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        if let recent = monitor.recent {
+            menu.addItem(.sectionHeader(title: "最近使用 · \(recent.model)"))
+            if recent.source == nil { add(menu, "代理模型 · 计费账户待确认") }
+        } else { menu.addItem(.sectionHeader(title: "模型剩余额度")) }
+        for id in Source.allCases {
+            let value = displayValue(id)
+            let suffix = value.map { ($0.stale ? "上次 " : "") + ($0.value ?? "—") } ?? "—"
+            let sub = branch(menu, id.name + "    " + suffix)
+            fillDetails(sub, id)
+        }
+        menu.addItem(.separator())
+        add(menu, "添加自定义网关…", #selector(addGateway))
+        if monitor.history.storageError { addInfo(menu, "历史保存出错，请检查本地存储") }
+        add(menu, "在访达中显示历史数据库", #selector(showHistory))
+        add(menu, "立即刷新", #selector(refresh))
+        add(menu, "最近使用的模型排在首位", #selector(follow), checked: defaults.bool(forKey: "follow"))
+        let display = branch(menu, "桌面显示")
+        add(display, "保持置顶", #selector(toggleLevel), checked: defaults.bool(forKey: "float"))
+        add(display, "加宽四环", #selector(toggleWidth), checked: card.style == .wide)
+        add(display, "移到当前屏幕左上角", #selector(restorePosition))
+        add(display, "恢复自动排列", #selector(resetSlots))
+        display.addItem(.separator())
+        let scale = defaults.double(forKey: "scale")
+        for k in [100, 125, 150, 175, 200] {
+            add(display, "\(k)%", #selector(resize(_:)), object: k, checked: Int((scale * 100).rounded()) == k)
+        }
+        add(menu, panel.isVisible ? "隐藏小组件" : "显示小组件", #selector(toggleVisible))
+        add(menu, "退出 Quota Rings", #selector(quit)).keyEquivalent = "q"
+    }
+
+    @objc private func refresh() { monitor.refresh() }
+    @objc private func quit() { NSApp.terminate(nil) }
+
+    @objc private func showHistory() {
+        NSWorkspace.shared.activateFileViewerSelecting([support.appendingPathComponent("History.sqlite3")])
+    }
+
+    @objc private func addGateway() { editGateway(nil) }
+    @objc private func configureGateway(_ item: NSMenuItem) {
+        guard let source = item.representedObject as? Source, let profile = GatewayCatalog.profile(source) else { return }
+        editGateway(profile)
+    }
+
+    private func editGateway(_ existing: GatewayProfile?, replacing: Source? = nil) {
+        inspector.hide()
+        gatewayEditor.show(existing) { [weak self] profile, sample in
+            guard let self else { return }
+            var list = self.current
+            let empty = list.lastIndex { self.monitor.readings[$0] == nil }
+            let destination = replacing.flatMap { list.firstIndex(of: $0) } ?? empty
+            self.monitor.changeGateway(profile.source, reading: sample)
+            if existing == nil, let destination, !list.contains(profile.source) {
+                list[destination] = profile.source
+                self.defaults.set(list.map(\.rawValue), forKey: "slots")
+            }
+            self.render()
+        }
+    }
+
+    @objc private func removeGateway(_ item: NSMenuItem) {
+        guard let id = item.representedObject as? Source, let profile = GatewayCatalog.profile(id) else { return }
+        let text = profile.providerID == nil ? "将移除本应用保存的密钥。历史采样会保留在本机。" : "将断开本应用的连接。CC Switch 配置和本机历史采样会保留。"
+        let dialog = alert("移除「\(profile.name)」？", info: text)
+        dialog.addButton(withTitle: "取消")
+        dialog.addButton(withTitle: "移除").hasDestructiveAction = true
+        guard dialog.runModal() == .alertSecondButtonReturn else { return }
+        do {
+            try GatewayCatalog.remove(profile)
+            if inspector.source == id { inspector.hide() }
+            if let position = current.firstIndex(of: id), let next = Source.allCases.first(where: { !current.contains($0) }) {
+                var list = current
+                list[position] = next
+                defaults.set(list.map(\.rawValue), forKey: "slots")
+            }
+            defaults.removeObject(forKey: "window." + id.rawValue)
+            monitor.changeGateway(id, reading: nil)
+        } catch { alert("移除失败", info: "请检查登录钥匙串权限。").runModal() }
+    }
+
+    private func cycleWindow(_ index: Int, _ direction: Int) -> Bool {
+        guard current.indices.contains(index) else { return false }
+        let id = current[index]
+        guard let meters = monitor.readings[id]?.meters, meters.count > 1,
+              let selected = displayValue(id)?.primary,
+              let start = meters.firstIndex(of: selected) else { return false }
+        let destination = (start + direction + meters.count) % meters.count
+        setWindow(meters[destination].name, for: id)
+        return true
+    }
+
+    @objc private func selectWindow(_ item: NSMenuItem) {
+        guard let pair = item.representedObject as? [String], pair.count == 2,
+              let id = Source(rawValue: pair[0]) else { return }
+        setWindow(pair[1].isEmpty ? nil : pair[1], for: id)
+    }
+
+    private func setWindow(_ name: String?, for id: Source) {
+        defaults.set(name, forKey: "window." + id.rawValue)
+        render()
+    }
+
+    private func saveOrder(_ list: [Source]) {
+        defaults.set(false, forKey: "follow")
+        defaults.set(list.map(\.rawValue), forKey: "slots")
+        render()
+    }
+
+    @objc private func follow() {
+        defaults.set(!defaults.bool(forKey: "follow"), forKey: "follow")
+        render()
+    }
+    @objc private func resetSlots() {
+        defaults.removeObject(forKey: "slots")
+        defaults.set(false, forKey: "follow")
+        render()
+    }
+    @objc private func resize(_ item: NSMenuItem) {
+        guard let size = item.representedObject as? Int else { return }
+        changeSize(Double(size) / 100)
+        constrain()
+        render()
+    }
+    @objc private func toggleWidth() {
+        card.style = card.style == .wide ? .compact : .wide
+        defaults.set(card.style == .compact, forKey: "compact")
+        changeSize(defaults.double(forKey: "scale"))
+        constrain()
+        render()
+    }
+    @objc private func toggleLevel() {
+        defaults.set(!defaults.bool(forKey: "float"), forKey: "float")
+        applyLevel()
+        reveal()
+    }
+    private func reveal() { constrain(); panel.orderFrontRegardless() }
+    @objc private func toggleVisible() {
+        if panel.isVisible { inspector.hide(); panel.orderOut(nil) } else { reveal() }
+    }
+
+    private func alert(_ title: String, info: String) -> NSAlert {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = info
+        return alert
+    }
+
+    @objc private func editKey(_ item: NSMenuItem) {
+        guard let id = item.representedObject as? Source else { return }
+        editKey(for: id)
+    }
+
+    private func editKey(for id: Source) {
+        let host = id == .deepseek ? "api.deepseek.com" : "openrouter.ai"
+        let dialog = alert(id.name, info: "密钥保存到此 Mac 的钥匙串，仅向 \(host) 查询余额。")
+        let entry = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 306, height: 26))
+        entry.placeholderString = "API 密钥"
+        dialog.accessoryView = entry
+        dialog.window.initialFirstResponder = entry
+        dialog.addButton(withTitle: "保存")
+        dialog.addButton(withTitle: "取消")
+        dialog.addButton(withTitle: "移除密钥").hasDestructiveAction = true
+        let result = dialog.runModal()
+        let key = entry.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard result == .alertThirdButtonReturn || (result == .alertFirstButtonReturn && !key.isEmpty) else { return }
+        do {
+            try Vault.set(result == .alertThirdButtonReturn ? nil : key, for: id)
+            monitor.changedKey(id)
+        } catch {
+            alert("钥匙串写入失败", info: "请检查登录钥匙串的访问权限。").runModal()
+        }
+    }
+
+    @objc private func claude() {
+        let enable = !ClaudeBridge.connected
+        let info = enable
+            ? "将向 ~/.claude/settings.json 添加 statusLine 命令。Claude Code 运行时会显示模型和剩余额度，并把这两项同步给桌面。已存在的其他状态栏命令会保留。"
+            : "移除 Quota Rings 的状态栏命令和本机额度快照。重启 Claude Code 后生效。"
+        let dialog = alert(enable ? "连接 Claude Code 状态栏？" : "断开 Claude Code 状态栏？", info: info)
+        dialog.addButton(withTitle: enable ? "连接" : "断开")
+        dialog.addButton(withTitle: "取消")
+        guard dialog.runModal() == .alertFirstButtonReturn else { return }
+        do {
+            try ClaudeBridge.configure(enabled: enable)
+            if !enable { monitor.forgetClaude() }
+            render()
+        } catch {
+            let reason = (error as? ReadError)?.message ?? "请检查 Claude Code 设置文件的权限。"
+            alert("无法更新状态栏", info: reason).runModal()
+        }
+    }
+}
