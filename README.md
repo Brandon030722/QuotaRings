@@ -2,9 +2,13 @@
 
 桌面上的四个圆环，显示 AI 订阅额度、网关用量和 API 余额。点开某一天，可以看到各模型的 Token 消耗与成功调用次数。趋势和明细都存放在本机。
 
-[**下载 macOS 版**](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-macOS.zip)　·　[**下载 Windows 版**](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Windows.exe)　·　[版本记录与 SHA-256](https://github.com/Brandon030722/QuotaRings/releases/latest)
+[**下载 macOS 版**](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-macOS.zip)　·　[**下载 Windows 版**](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Windows.exe)　·　[**iPhone 小组件**](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-iOS.zip)　·　[版本记录与 SHA-256](https://github.com/Brandon030722/QuotaRings/releases/latest)
 
-![Quota Rings 四环桌面组件](docs/demo-rings.png)
+| macOS 实际渲染 | Windows 实际渲染 |
+| --- | --- |
+| ![Mac 四环](docs/demo-rings.png) | ![Windows 四环](docs/windows-rings.png) |
+
+两张截图使用相同的演示读数。默认宽度 428，紧凑模式宽度 214。Windows 使用系统桌面合成器提供背景模糊，卡片边缘带渐变高光。桌面背景和系统透明效果会影响实际观感，系统缺少模糊支持时显示灰色底板。
 
 ## 安装
 
@@ -15,17 +19,29 @@
 
 两个安装包都按当前用户安装。Mac 包使用本地临时签名，未通过 Apple 公证。Windows 包未使用商业代码签名。首次打开时，系统可能要求确认发布者。请核对 Release 附带的 `SHA256SUMS.txt`。如 macOS 提示无法验证开发者，可在确认来源后使用「系统设置 → 隐私与安全性 → 仍要打开」。[Apple 首次打开说明](https://support.apple.com/zh-cn/102445)
 
+## Windows 首次连接
+
+- **Antigravity** 在本机启动并登录后，应用会从本机 Hub 读取 Gemini 与 Claude / GPT 两个共享额度组。新安装默认放在第二、三环。点击详情中的模型名可查看同组模型。升级会保留已配置的环，右键可改选来源。
+- **Claude Code** 右键选「连接 Claude Code 状态栏…」，确认后重启 Claude Code，开始一次对话。状态栏会自动上报当前模型和客户端提供的限额。已配置其他状态栏时会保留原命令。四环已满时，可右键指定某一环为「Claude Code · 订阅」。
+- **CC Switch** 点击空环或右键选择一个位置，在来源下拉框选「CC Switch · 域名」，点击「测试并保存」。程序自动发现标准数据库中带单一 HTTPS 地址的 Codex 配置，按配置 ID 和地址读取密钥。最近模型和本机调用明细依赖 CC Switch 的代理日志。选用配置不会改变代理或切换供应商。
+
+## iPhone 主屏幕
+
+安装 App Store 的 Scriptable 后即可运行四环脚本，免去 Xcode 和定期重签。Mac 和手机使用同一 iCloud 云盘，在手机打开 Scriptable，随后在 Mac 解压 iPhone 包，双击 **Sync-iPhone.command** 并输入 **1**。在手机添加中号 Scriptable 小组件，编辑并选择 **QuotaRings**。[安装 Scriptable](https://apps.apple.com/cn/app/scriptable/id1405459188) · [完整设置与停用步骤](iOS/README.md)
+
+同步默认关闭。启用后，Mac 每 5 分钟向个人 iCloud 云盘导出四环图标类型、数值、币种和时间。窗口排序以保存的位置为准。第四环还可从手机直接查询兼容的 HTTPS 网关。脚本请求最早 15 分钟后刷新，具体时间由 iOS 安排，离线时显示上次读数。[Apple 刷新机制](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date/)
+
 ## 从圆环到模型明细
 
 1. **连接网关**。Mac 右键卡片，选择「添加自定义网关…」。Windows 点击空环，选择「自定义网关」。
-2. **测试读取**。填写 HTTPS 地址、密钥，保留「自动识别」并将查询路径留空。Mac 可直接选用 CC Switch 的 Codex 配置。点击测试并保存。
-3. **打开某一天**。Mac 点击网关圆环 →「每日用量」。Windows 点击网关圆环即可看到柱状图。移到柱子上看当天合计，点击柱子看按 Token 排序的模型列表。点返回可继续查看其他日期。
+2. **测试读取**。填写 HTTPS 地址、密钥，保留「自动识别」并将查询路径留空。也可直接选用 CC Switch 的 Codex 配置。点击测试并保存。
+3. **打开某一天**。点击网关圆环 →「每日用量」。移到柱子上看当天合计，点击柱子看按 Token 排序的模型列表。点返回可继续查看其他日期。
 
-| 每日用量 | 单日模型明细 |
+| Mac 每日用量 | Windows 单日模型明细 |
 | --- | --- |
-| ![演示数据的日期柱状图](docs/demo-days.png) | ![演示模型的 Token 和调用次数](docs/demo-models.png) |
+| ![演示数据的日期柱状图](docs/demo-days.png) | ![Windows 演示模型的 Token 和调用次数](docs/windows-models.png) |
 
-以上是 macOS 版使用演示数据渲染的界面。柱状图显示最近 30 个有记录的日期，未上报的日期跳过。日期按网关时区归属，Windows 支持上海时区、UTC 和日志自带的时区偏移。
+两个示例均使用演示数据。柱状图显示最近 30 个有记录的日期，未上报的日期跳过。日期按网关时区归属，Windows 支持上海时区、UTC 和日志自带的时区偏移。[查看 Mac 单日明细](docs/demo-models.png)
 
 ### 为什么某天的模型合计可能小于当日总量？
 
@@ -33,10 +49,10 @@
 
 - **明细与当日总量一致**表示调用次数和 Token 数两项都能对上。
 - **部分明细**显示已取得的调用范围。网关只保留最近几条请求时，建议使用期间保持应用运行。离线期间已经滚出接口的明细可能无法补回。
-- **仅本机代理记录**是 Mac 版的补充来源。某日没有网关逐笔数据时，可以显示所选 CC Switch 配置下成功代理请求的输入与输出之和。该来源单独标明，避免和网关重复计数。
+- **仅本机代理记录**是两个桌面版的补充来源。某日没有网关逐笔数据时，可以显示所选 CC Switch 配置下成功代理请求的输入与输出之和。该来源单独标明，避免和网关重复计数。
 - 当天只有汇总时显示汇总，缺失明细不会被猜分给某个模型。支持按日查看的网关需要返回 `daily_summaries` 或当日用量，以及带 `id`、`timestamp`、`model`、`status_code`、`total_tokens` 的 `recent_logs`。
 
-## 两个平台支持什么
+## 桌面版功能
 
 | 功能 | macOS | Windows |
 | --- | --- | --- |
@@ -44,17 +60,17 @@
 | 额度和余额趋势、按日模型明细 | SQLite 本地保存 | JSON 本地保存 |
 | 自定义网关、DeepSeek、OpenRouter | 支持 | 支持 |
 | Codex | 本地会话事件与账户查询 | 本机近期会话中的额度事件 |
-| Antigravity、Claude Code、CC Switch | 支持 | 暂未接入 |
-| 长按倒计时、拖动换位、跟随最近模型 | 支持 | 暂未接入 |
+| Antigravity、Claude Code、CC Switch | 支持 | 支持 |
+| 长按倒计时、拖动换位、跟随最近模型 | 支持 | 支持 |
 
 **Mac** 默认宽度为 428 点。拖动卡片可移动，按住 ⌘ 拖动圆环可换位。长按约 0.4 秒查看重置倒计时。在多周期圆环上滚动可切换周期。点开详情后，点击大圆环切换已用与剩余，点击重置时间切换倒计时和具体日期。详情卡的「… → 更换此环」可以指定来源。右键或点菜单栏图标可配置外观、大小和最近模型跟随。
 
-**Windows** 第一个环默认读取 Codex。单击空环添加网关，右键任意圆环可以配置四个位置、置顶或退出，拖动卡片空白处移动。单击已经连接的环可查看趋势、刷新或修改来源。按 Esc 返回上一级。
+**Windows** 拖动卡片移动，按住 Ctrl 拖动圆环换位。悬停显示来源，长按约 0.4 秒查看倒计时，滚轮切换周期。单击圆环打开独立详情窗，点大环切换已用与剩余，点时间切换倒计时和日期，图钉可固定详情。按 Esc 收起。右键可选择来源、调整宽度、置顶或启用「最近使用的模型排在首位」。
 
 ### 数据刷新
 
 - Mac 的 Codex 每约 1.5 秒检查本地增量，并周期性核对账户。Antigravity 前台或活跃时约 8 秒，其余时间约 45 秒。Google 组内模型共享额度。Claude Code 通过状态栏上报。启用时会征求确认，并只在 `~/.claude/settings.json` 没有其他状态栏命令时注册。移动或卸载前可在同一菜单断开。
-- Mac 的自定义网关按近期活动约 10–45 秒刷新，DeepSeek 和 OpenRouter 约 60 秒。Windows 的网关约 45 秒、Codex 约 8 秒。实际更新还取决于网络、服务结算和上报精度。
+- Mac 的自定义网关按近期活动约 10–45 秒刷新，DeepSeek 和 OpenRouter 约 60 秒。Windows 正常读取时约每 2 秒检查 Codex 和 Claude Code 的本机事件，每 8 秒查看 Antigravity，每 10–45 秒刷新网关。实际更新还取决于网络、服务结算和上报精度。
 - 趋势可切换 1 小时、6 小时、24 小时、7 天和 30 天。相同读数最多每分钟采样一次，间隔超过 5 分钟会断开曲线。30 天是图表回看范围，磁盘上的历史继续保存。
 
 ## 自定义接口
@@ -74,11 +90,11 @@
 | 平台 | 历史位置 | 凭据 |
 | --- | --- | --- |
 | macOS | `~/Library/Application Support/QuotaRings/History.sqlite3`，右键可在访达中显示 | 手动密钥存入钥匙串。选择 CC Switch 时按配置 ID 和地址只读获取凭据 |
-| Windows | `%LOCALAPPDATA%\QuotaRings\Data\` | Windows DPAPI 按当前用户和地址加密密钥 |
+| Windows | `%LOCALAPPDATA%\QuotaRings\Data\` | 手动密钥由 Windows DPAPI 按当前用户和地址加密。CC Switch 密钥按需只读获取 |
 
 历史会记录时间、数值、模型名、请求标识的摘要及统计信息。聊天内容、原始接口响应和明文密钥不会写入历史。网络请求禁止重定向。网关凭据变更会切换历史序列。移除配置或卸载后历史文件仍保留，备份时请先退出应用。
 
-卸载时先退出应用。Mac 可将应用移入废纸篓，Windows 可移除安装目录和开始菜单里的 Quota Rings 快捷方式。若需要一并移除密钥，请在卸载前从应用中移除对应的配置。
+卸载前，可在右键菜单断开 Claude Code 状态栏并移除手动密钥配置。启用了 iPhone 同步的用户请先运行同步工具并输入 **2**。退出应用后，Mac 可将应用移入废纸篓，Windows 可移除安装目录和开始菜单里的 Quota Rings 快捷方式。
 
 ## 从源码构建
 
@@ -96,6 +112,6 @@ make package     # 通用安装包 .build/QuotaRings-macOS.zip
 ./Windows/build.ps1
 ```
 
-生成的安装程序位于 `.build/QuotaRings-Windows.exe`。Windows 工作流用合成数据验证密钥加密、模型汇总、去重、重启读取、界面渲染和安装启动。
+生成的安装程序位于 `.build/QuotaRings-Windows.exe`。Windows 工作流用合成数据验证密钥加密、模型汇总、去重、重启读取、三种本机来源、五个界面和安装启动。运行 `node Tests/widget.mjs` 可离线检查手机脚本的额度计算、过期读数和缓存。此测试使用模拟的 Scriptable 接口，真机布局和刷新仍取决于 iOS。
 
 [更新记录](CHANGELOG.md) · [Codex App Server](https://developers.openai.com/codex/app-server/) · [Claude Code 状态栏](https://code.claude.com/docs/en/statusline) · [DeepSeek 余额](https://api-docs.deepseek.com/api/get-user-balance/) · [OpenRouter 余额](https://openrouter.ai/docs/api/api-reference/credits/get-remaining-credits) · [OpenAI 标志来源](https://openai.com/brand/)

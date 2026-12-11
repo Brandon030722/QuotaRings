@@ -17,6 +17,8 @@ jobs:
           persist-credentials: false
       - name: Compile WPF desktop and installer
         run: ./Windows/build.ps1
+      - name: Check Scriptable widget with offline fixtures
+        run: node Tests/widget.mjs
       - name: Verify model attribution, persistence, encryption and rendering
         shell: pwsh
         run: |
