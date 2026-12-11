@@ -1,14 +1,40 @@
-# Quota Rings
+<p align="center">
+  <img src="docs/app-icon.png" width="92" alt="Quota Rings">
+</p>
 
-用四个圆环查看 Codex、Antigravity、Claude Code 和 API 网关的剩余额度。点开某一天，能看到每个模型消耗的 Token 和成功调用次数。趋势和明细保存在本机。
+<h1 align="center">Quota Rings</h1>
 
-[**Mac 一键安装**](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-macOS.zip)　·　[**Windows 一键安装**](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Windows.exe)　·　[**iPhone 图文教程**](iOS/README.md)　·　[发布记录与 SHA-256](https://github.com/Brandon030722/QuotaRings/releases/latest)
+<p align="center">把 Codex、Antigravity、Claude Code 和 API 网关的额度，放进桌面的四个圆环。</p>
 
-| macOS 实际渲染 | Windows 实际渲染 |
-| --- | --- |
+<p align="center">
+  <a href="https://github.com/Brandon030722/QuotaRings/releases/latest"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/Brandon030722/QuotaRings?label=Release&color=36ad69&style=flat-square"></a>
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/Brandon030722/QuotaRings?label=License&color=228767&style=flat-square"></a>
+  <a href="https://github.com/Brandon030722/QuotaRings/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Brandon030722/QuotaRings/total?color=397cc7&label=Downloads&style=flat-square"></a>
+  <a href="https://github.com/Brandon030722/QuotaRings/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/Brandon030722/QuotaRings?label=Activity&color=516578&style=flat-square"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Brandon030722/QuotaRings/actions/workflows/macos.yml"><img alt="macOS 和 iPhone 测试" src="https://github.com/Brandon030722/QuotaRings/actions/workflows/macos.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/Brandon030722/QuotaRings/actions/workflows/windows.yml"><img alt="Windows 测试" src="https://github.com/Brandon030722/QuotaRings/actions/workflows/windows.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/Brandon030722/QuotaRings/actions/workflows/android.yml"><img alt="Android 模拟器测试" src="https://github.com/Brandon030722/QuotaRings/actions/workflows/android.yml/badge.svg?branch=main"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-macOS.zip"><strong>下载 macOS 版</strong></a>　·　
+  <a href="https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Windows.exe"><strong>下载 Windows 版</strong></a>　·　
+  <a href="https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Android.apk"><strong>下载 Android APK</strong></a>　·　
+  <a href="iOS/README.md"><strong>安装 iPhone 小组件</strong></a>
+</p>
+
+| macOS | Windows |
+| :---: | :---: |
 | ![Mac 四环](docs/demo-rings.png) | ![Windows 四环](docs/windows-rings.png) |
+| **Android** | **iPhone** |
+| <img src="Android/images/widget.png" alt="Android 原生小组件" width="428"> | <img src="iOS/images/widget-preview.png" alt="iPhone Scriptable 小组件" width="428"> |
 
-两张截图使用相同的演示读数。默认宽度 428，紧凑模式宽度 214。Windows 使用系统桌面合成器提供背景模糊，卡片边缘带渐变高光。桌面背景和系统透明效果会影响实际观感，系统缺少模糊支持时显示灰色底板。
+四个预览使用相同的演示读数。Mac 和 Windows 展示桌面实际渲染，Android 由模拟器绘制原生小组件，iPhone 使用 Scriptable 绘制代码模拟。桌面版默认宽度 428，紧凑模式宽度 214。背景模糊和透明效果取决于系统与桌面设置。
+
+在电脑上点开网关的某一天，查看每个模型消耗的 Token 和调用次数。历史记录保存在本机。两种手机小组件都能从 Mac 接收加密的四环读数，支持不同账号和跨网络查看。
 
 ## 安装和首次启动
 
@@ -16,12 +42,14 @@
 | --- | --- | --- |
 | macOS 14+ · Apple 芯片和 Intel | 解压 ZIP，双击 **Install Quota Rings.app**。安装器会关闭本用户目录中正在运行的旧版，替换后自动打开 | `~/Applications/QuotaRings.app` |
 | Windows 10/11 · .NET Framework 4.8 | 双击 **QuotaRings-Windows.exe**。安装后自动启动，并添加开始菜单快捷方式。更新前右键圆环退出旧版 | `%LOCALAPPDATA%\Programs\QuotaRings\QuotaRings.exe` |
+| Android 9+ | 打开 [签名 APK](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Android.apk)，在应用内扫码连接 Mac | [应用与桌面小组件](Android/README.md) |
+| iPhone | 在 Scriptable 中运行 `QuotaRingsGo`，用相机扫码 | [中号主屏幕小组件](iOS/README.md) |
 
-**只在 Mac 上使用**，首次出现「连接 iPhone」时点左上角红色关闭键、按 Esc 或点「暂时跳过」。桌面四环会继续运行，下一次启动直接进入桌面。手机同步默认关闭。
+**只在 Mac 上使用**，首次出现「连接手机」时点左上角红色关闭键、按 Esc 或点「暂时跳过」。桌面四环会继续运行，下一次启动直接进入桌面。手机同步默认关闭。
 
 **连接额度来源**，先在对应的桌面客户端登录。打开 Codex 或 Antigravity 使用一次，等待本机上报读数。要接入 Claude Code、API 余额或自定义网关，右键圆环选择来源。点击有读数的环打开详情，长按查看重置倒计时。
 
-两个安装包都按当前用户安装。Mac 包使用本地临时签名，未通过 Apple 公证。Windows 包未使用商业代码签名。首次打开时，系统可能要求确认发布者。请核对 Release 附带的 `SHA256SUMS.txt`。如 macOS 提示无法验证开发者，可在确认来源后使用「系统设置 → 隐私与安全性 → 仍要打开」。[Apple 首次打开说明](https://support.apple.com/zh-cn/102445)
+Mac 和 Windows 都按当前用户安装。首次打开时，系统可能要求确认发布者。请核对 Release 附带的 `SHA256SUMS.txt`。如 macOS 提示无法验证开发者，可在确认来源后使用「系统设置 → 隐私与安全性 → 仍要打开」。[Apple 首次打开说明](https://support.apple.com/zh-cn/102445)
 
 ## Mac 检查更新
 
@@ -31,11 +59,19 @@
 
 **从旧版升级**。如果菜单里已有「检查更新…」，直接点击即可。公开的 1.5.0（构建 5）和更早版本请先[下载 Mac 安装包](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-macOS.zip)，解压并双击 **Install Quota Rings.app**。通过源码构建时，也请使用安装器将应用装入当前用户的「应用程序」文件夹。
 
+## 在 Android 上看四环
+
+1. 安装 [Android APK](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Android.apk)。Mac 1.6 起，右键四环选 **「连接手机… → Android」**，可显示公开下载码。
+2. Mac 点 **「生成配对码」** 或 **「显示配对码」**。用安卓应用的 **「扫描配对码」** 对准私密二维码，在手机上确认连接。已连接 iPhone 的用户可共用现有连接。
+3. 手机点 **「添加到桌面」**，或在启动器的小组件列表选择 Quota Rings。轻触四环可查看时间和手动刷新。
+
+Mac 每 10 分钟发送一次快照，Android 请求每 15 分钟刷新一次，系统省电策略可能延后运行。离线时显示最近一次通过验证的读数。[Android 图文教程](Android/README.md)
+
 ## 在 iPhone 上看四环
 
-Mac 版内置配对引导和手机脚本。右键桌面四环或点菜单栏圆环，选择 **「连接 iPhone…」**。两个设备可以使用不同的 Apple 账户，配对后手机可以通过蜂窝网络接收读数。
+Mac 版内置配对引导和手机脚本。右键桌面四环或点菜单栏圆环，选择 **「连接手机… → iPhone」**。两个设备可以使用不同的 Apple 账户，配对后手机可以通过蜂窝网络接收读数。
 
-![Mac 上的连接 iPhone 引导，包含隔空投送、生成配对码和暂时跳过](iOS/images/mac-setup.png)
+![Mac 上的连接手机 引导，包含隔空投送、生成配对码和暂时跳过](iOS/images/mac-setup.png)
 
 1. iPhone 安装并打开 [Scriptable](https://apps.apple.com/cn/app/scriptable/id1405459188)。在 Mac 引导中点「隔空投送」，把 `QuotaRingsGo.js` 存入手机「文件 → iCloud 云盘 → Scriptable」。
 2. 在手机脚本列表里确认名称为 **QuotaRingsGo**。Mac 点「生成配对码」，用 iPhone 相机扫码，在 Scriptable 点「连接」。
@@ -113,11 +149,32 @@ Mac 版内置配对引导和手机脚本。右键桌面四环或点菜单栏圆�
 | macOS | `~/Library/Application Support/QuotaRings/History.sqlite3`，右键可在访达中显示 | 手动密钥存入钥匙串。选择 CC Switch 时按配置 ID 和地址只读获取凭据 |
 | Windows | `%LOCALAPPDATA%\QuotaRings\Data\` | 手动密钥由 Windows DPAPI 按当前用户和地址加密。CC Switch 密钥按需只读获取 |
 
-历史会记录时间、数值、模型名、请求标识的摘要及统计信息。聊天内容、原始接口响应和明文密钥不会写入历史。网络请求禁止重定向。网关凭据变更会切换历史序列。移除配置或卸载后历史文件仍保留，备份时请先退出应用。
+历史会记录时间、数值、模型名、请求标识的摘要及统计信息。聊天内容、原始接口响应和明文密钥不会写入历史。额度查询禁止重定向。网关凭据变更会切换历史序列。移除配置或卸载后历史文件仍保留，备份时请先退出应用。
 
-卸载前，可在右键菜单断开 Claude Code 状态栏并移除手动密钥配置。扫码同步用户先打开「连接 iPhone… → 停止同步」，再在手机脚本内选「断开并清除手机读数」。使用过 iCloud 文件夹同步的用户请另行运行 `Sync-iPhone.command` 并输入 **2**。退出应用后，Mac 可将应用移入废纸篓，Windows 可移除安装目录和开始菜单里的 Quota Rings 快捷方式。
+卸载前，可在右键菜单断开 Claude Code 状态栏并移除手动密钥配置。扫码同步用户先打开「连接手机… → 停止同步」，再在安卓应用选「断开这台手机」，或在 iPhone 脚本内选「断开并清除手机读数」。使用过 iCloud 文件夹同步的用户请另行运行 `Sync-iPhone.command` 并输入 **2**。退出应用后，Mac 可将应用移入废纸篓，Windows 可移除安装目录和开始菜单里的 Quota Rings 快捷方式。
+
+## 签名、协议与许可
+
+<p>
+  <a href="Sources/MacUpdate.swift"><img alt="Mac 更新使用 Ed25519" src="https://img.shields.io/badge/Mac%20Updates-Ed25519-287a59?style=flat-square"></a>
+  <a href="Android/signing-cert.sha256"><img alt="Android APK Signature Scheme v3" src="https://img.shields.io/badge/Android-APK%20Signature%20v3-33795a?style=flat-square"></a>
+  <a href="iOS/Remote/Transport.swift"><img alt="ChaCha20-Poly1305" src="https://img.shields.io/badge/Mobile%20Sync-ChaCha20--Poly1305-286c92?style=flat-square"></a>
+  <a href="https://github.com/Brandon030722/QuotaRings/releases/latest/download/SHA256SUMS.txt"><img alt="SHA-256 校验清单" src="https://img.shields.io/badge/Checksums-SHA--256-526479?style=flat-square"></a>
+</p>
+
+| 核验项目 | 如何核对 |
+| --- | --- |
+| 下载完整性 | 将文件的 SHA-256 与同一版本的 [校验清单](https://github.com/Brandon030722/QuotaRings/releases/latest/download/SHA256SUMS.txt) 对照。 |
+| Mac 应用内更新 | 内置公钥验证 [Ed25519 签名](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-macOS.zip.sig)，并检查包内版本、应用标识和代码签名。 |
+| Android 发布身份 | 使用 `apksigner verify --verbose --print-certs QuotaRings-Android.apk`，对照 [签名证书 SHA-256](Android/signing-cert.sha256)。 |
+| 手机同步 | Mac 使用 ChaCha20-Poly1305 加密，手机在本地验证消息并解密。中转服务可见网络地址、发送时间和随机频道名。[同步协议](iOS/Remote/Transport.swift) · [Android 解密](Android/src/app/quotarings/Relay.java) |
+| 项目许可 | 项目原创代码采用 [MIT](LICENSE)，允许修改、商用和再分发，须保留版权与许可声明。 |
+
+APK 使用项目自签名证书。Mac 安装包采用本地临时签名，未经 Apple 公证。Windows 安装包未使用商业代码签名。上面的徽章对应构建结果、签名机制与协议实现。品牌图标和商标归各自权利人所有。Android 内含 [ZXing Core · Apache-2.0](Android/assets/ZXing-LICENSE.txt)，手机脚本内含 @noble/ciphers 的 MIT 声明。
 
 ## 从源码构建
+
+Android 需要 JDK 17、Android SDK 35 和 Build Tools 35.0.0。运行 `bash Android/build.sh debug` 生成测试安装包，运行 `bash Android/build.sh unsigned` 生成待签名包。详见 [Android 构建说明](Android/README.md)。
 
 Mac 源码构建需要支持 Swift 6 的 Xcode 命令行工具、Node.js 和 npm。首次构建会将固定版本的 esbuild 和 @noble/ciphers 安装到 `.build/go-deps`，并将解密库打进手机脚本。发布的安装包已包含运行所需的资源。
 
