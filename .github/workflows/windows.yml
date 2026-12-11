@@ -59,7 +59,12 @@ jobs:
         if: always()
         with:
           name: QuotaRings-Windows
+          include-hidden-files: true
           path: |
             .build/QuotaRings-Windows.exe
-            .build/Windows-*.png
+            .build/Windows-demo.png
+            .build/Windows-summary.png
+            .build/Windows-daily.png
+            .build/Windows-day.png
+            .build/Windows-trend.png
           if-no-files-found: error
