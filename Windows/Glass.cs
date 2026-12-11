@@ -79,9 +79,9 @@ namespace QuotaRings
             layer.Children.Add(new Border {
                 CornerRadius = new CornerRadius(radius),
                 Background = new LinearGradientBrush(new GradientStopCollection {
-                    new GradientStop(Color.FromArgb(13,255,255,255), 0),
+                    new GradientStop(Color.FromArgb(8,255,255,255), 0),
                     new GradientStop(Colors.Transparent, .55),
-                    new GradientStop(Color.FromArgb(7,255,255,255), 1)
+                    new GradientStop(Color.FromArgb(5,255,255,255), 1)
                 }, 38)
             });
             layer.Children.Add(body);
@@ -99,8 +99,8 @@ namespace QuotaRings
             panel.SourceInitialized += delegate {
                 bool frosted = Frost(new WindowInteropHelper(panel).Handle);
                 basePlate.Background = new SolidColorBrush(detail
-                    ? Color.FromArgb((byte)(frosted ? 196 : 244), 52, 53, 55)
-                    : frosted ? Color.FromArgb(122, 70, 72, 74) : Color.FromArgb(239, 105, 107, 109));
+                    ? Color.FromArgb((byte)(frosted ? 200 : 244), 59, 60, 62)
+                    : frosted ? Color.FromArgb(151, 102, 104, 106) : Color.FromArgb(239, 105, 107, 109));
                 Round(panel, radius);
             };
             panel.SizeChanged += delegate { if (panel.IsLoaded) Round(panel, radius); };

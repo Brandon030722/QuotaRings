@@ -15,6 +15,7 @@ namespace QuotaRings
         bool used, absolute;
         int range = 24;
         TextBlock countdown;
+        ScrollViewer detailList;
 
         static Border Tap(UIElement child, Action action, bool active = false, bool round = false)
         {
@@ -52,6 +53,8 @@ namespace QuotaRings
 
         void DrawDetails()
         {
+            double offset = detailList?.VerticalOffset ?? 0;
+            detailList = null;
             sheet.Children.Clear();
             countdown = null;
             if (selected < 0) return;
@@ -99,6 +102,7 @@ namespace QuotaRings
             else if (page == "trend") main.Children.Add(TrendPage(a));
             else if (page == "models") main.Children.Add(ModelsPage(a));
             else main.Children.Add(Summary(a, source, i));
+            if (offset > 0) detailList?.ScrollToVerticalOffset(offset);
         }
 
         FrameworkElement Summary(Archive a, Profile profile, int i)
@@ -150,7 +154,13 @@ namespace QuotaRings
             return stack;
         }
 
-        static FrameworkElement ModelsPage(Archive a)
+        ScrollViewer Scrollable(StackPanel list)
+        {
+            detailList = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            return detailList;
+        }
+
+        FrameworkElement ModelsPage(Archive a)
         {
             var list = new StackPanel();
             foreach (var name in a.Models.Distinct())
@@ -159,7 +169,7 @@ namespace QuotaRings
                 line.Margin = new Thickness(0, 5, 0, 5); line.ToolTip = name;
                 list.Children.Add(line);
             }
-            return new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            return Scrollable(list);
         }
 
         static DockPanel Totals(string label, DailyUsage day)
@@ -208,7 +218,7 @@ namespace QuotaRings
             return stack;
         }
 
-        static FrameworkElement DayPage(DailyUsage day)
+        FrameworkElement DayPage(DailyUsage day)
         {
             var stack = new DockPanel();
             var total = Totals("当日合计", day);
@@ -234,7 +244,7 @@ namespace QuotaRings
                     Width = 307.0 * m.Tokens / sum, CornerRadius = new CornerRadius(2) });
                 list.Children.Add(meter);
             }
-            stack.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+            stack.Children.Add(Scrollable(list));
             return stack;
         }
 

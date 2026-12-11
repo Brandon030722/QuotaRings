@@ -77,9 +77,14 @@ namespace QuotaRings
             };
             LocationChanged += delegate { Reposition(); };
             Closed += delegate { timer.Stop(); hold.Stop(); };
+            inspector.Closing += (sender, e) => {
+                if (!IsVisible || !inspector.IsVisible) return;
+                e.Cancel = true;
+                Dispatcher.BeginInvoke(new Action(() => { if (IsVisible) SelectSlot(-1); }));
+            };
             inspector.Deactivated += delegate {
                 Dispatcher.BeginInvoke(new Action(() => {
-                    if (!pinned && !popup && !IsActive && !inspector.IsActive && !IsMouseOver) SelectSlot(-1);
+                    if (IsVisible && !pinned && !popup && !IsActive && !inspector.IsActive && !IsMouseOver) SelectSlot(-1);
                 }));
             };
             inspector.KeyDown += Escape;
@@ -149,13 +154,18 @@ namespace QuotaRings
             if (held || to < 0) return;
             if (moving && to != from && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
             {
-                var updated = (Profile[])slots.Clone();
-                updated[from] = slots[to]; updated[to] = slots[from];
+                var positions = (int[])order.Clone();
+                Swap(positions, Array.IndexOf(order, from), Array.IndexOf(order, to));
+                var updated = positions.Select(i => slots[i]).ToArray();
                 Storage.Save("slots", updated);
                 Array.Copy(updated, slots, 4);
-                Swap(values, from, to); Swap(notices, from, to); Swap(next, from, to);
+                positions.Select(i => values[i]).ToArray().CopyTo(values, 0);
+                positions.Select(i => notices[i]).ToArray().CopyTo(notices, 0);
+                positions.Select(i => next[i]).ToArray().CopyTo(next, 0);
                 options.Follow = false;
-                SaveView(); SelectSlot(-1);
+                SaveView();
+                Follow();
+                SelectSlot(-1);
             }
             else if (!moving)
             {
@@ -232,10 +242,10 @@ namespace QuotaRings
                 dial.Children.Add(icon);
                 Place(hit, dial, (width - diameter) / 2, center - 5 - diameter / 2);
                 string text = a.Updated == 0 ? "" : showTime ? Clock(a, true) : a.Display();
-                var number = Label(text, wide ? 15.75 : 10.5, White(240), true);
+                var number = Label(text, wide ? 16.5 : 10.5, White(240), true);
                 var box = new Viewbox { Width = width - 2, Height = wide ? 21 : 15, Child = number,
                     StretchDirection = StretchDirection.DownOnly };
-                Place(hit, box, 1, wide ? 82.5 : 63.3);
+                Place(hit, box, 1, wide ? 81.5 : 63.3);
                 if (stale) { dial.Opacity = .53; number.Opacity = .53; }
                 var caption = Label(p == null ? "添加来源" :
                     p.Icon() == "codex" ? "Codex" : p.Icon() == "gemini" ? "Gemini" :
@@ -264,6 +274,14 @@ namespace QuotaRings
         {
             if (selected < 0 || !IsLoaded) return;
             var area = SystemParameters.WorkArea;
+            var source = PresentationSource.FromVisual(this);
+            if (source?.CompositionTarget != null)
+            {
+                var screen = System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+                var work = screen.WorkingArea;
+                var scale = source.CompositionTarget.TransformFromDevice;
+                area = new Rect(scale.Transform(new Point(work.Left, work.Top)), scale.Transform(new Point(work.Right, work.Bottom)));
+            }
             var x = Left + Center(Array.IndexOf(order, selected)) - inspector.Width / 2;
             inspector.Left = Math.Max(area.Left + 10, Math.Min(x, area.Right - inspector.Width - 10));
             inspector.Top = Top + Height + 10 + inspector.Height < area.Bottom ?
@@ -419,6 +437,7 @@ namespace QuotaRings
             var profile = slots[index];
             if (profile == null || !loading.Add(profile)) return;
             var key = Storage.Key(profile);
+            bool redraw = true;
             try
             {
                 var sample = await Sources.Fetch(profile);
@@ -435,6 +454,12 @@ namespace QuotaRings
                     sample.Activity = proxyStamp;
                 }
                 bool changed = sample.Updated != history.Updated || notices[index] != null;
+                if (!changed && profile.Local && history.ResetAt > Sources.Now)
+                {
+                    next[index] = Sources.Now + 2;
+                    redraw = false;
+                    return;
+                }
                 history.Apply(sample);
                 history.Select(profile.Period);
                 if (changed) Storage.Save(Storage.Key(profile), history);
@@ -446,14 +471,16 @@ namespace QuotaRings
             catch (Exception e)
             {
                 if (slots[index] != profile) return;
-                notices[index] = e is InvalidDataException ? e.Message :
+                string problem = e is InvalidDataException ? e.Message :
                     e is IOException || e is UnauthorizedAccessException ? "无法读写本地数据" : "连接失败，请检查配置";
+                redraw = notices[index] != problem;
+                notices[index] = problem;
                 next[index] = Sources.Now + (profile.Local ? 8 : 120);
             }
             finally
             {
                 loading.Remove(profile);
-                if (pressed < 0) { Follow(); Draw(); }
+                if (redraw && pressed < 0) { Follow(); Draw(); }
             }
         }
     }
