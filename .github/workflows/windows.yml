@@ -39,24 +39,27 @@ jobs:
           if (!$process.WaitForExit(10000) -or $process.ExitCode -ne 0 -or $process.StandardOutput.ReadToEnd() -notmatch '83%') {
             throw "Claude Code pipe test failed"
           }
-      - name: Test per-user installation and launch
+      - name: Test per-user installation, launch and upgrade
         shell: pwsh
         run: |
           $exe = (Resolve-Path ".build\QuotaRings-Windows.exe").Path
-          $setup = Start-Process $exe -PassThru
-          if (!$setup.WaitForExit(30000) -or $setup.ExitCode -ne 0) { throw "Installation failed" }
           $target = Join-Path $env:LOCALAPPDATA "Programs\QuotaRings\QuotaRings.exe"
           $shortcut = Join-Path ([Environment]::GetFolderPath("Programs")) "Quota Rings.lnk"
-          if (!(Test-Path $shortcut) -or (Get-FileHash $target).Hash -ne (Get-FileHash $exe).Hash) {
-            throw "Missing or mismatched installation"
+          foreach ($attempt in "first", "upgrade") {
+            Write-Host "Testing $attempt installation"
+            $setup = Start-Process $exe -PassThru
+            if (!$setup.WaitForExit(30000) -or $setup.ExitCode -ne 0) { throw "Installation failed" }
+            if (!(Test-Path $shortcut) -or (Get-FileHash $target).Hash -ne (Get-FileHash $exe).Hash) {
+              throw "Missing or mismatched installation"
+            }
+            for ($i = 0; $i -lt 20; $i++) {
+              $widget = Get-Process QuotaRings -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $target -and $_.MainWindowTitle -eq "Quota Rings" }
+              if ($widget) { break }
+              Start-Sleep -Seconds 1
+            }
+            if (!$widget) { throw "Desktop window did not open" }
+            if (!$widget.CloseMainWindow() -or !$widget.WaitForExit(15000)) { throw "Desktop window did not close" }
           }
-          for ($i = 0; $i -lt 20; $i++) {
-            $widget = Get-Process QuotaRings -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $target -and $_.MainWindowTitle -eq "Quota Rings" }
-            if ($widget) { break }
-            Start-Sleep -Seconds 1
-          }
-          if (!$widget) { throw "Desktop window did not open" }
-          $widget.CloseMainWindow() | Out-Null
       - uses: actions/upload-artifact@v4
         if: always()
         with:

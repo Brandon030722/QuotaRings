@@ -2,24 +2,48 @@ import AppKit
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
-@main
-struct SetupApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+@MainActor
+final class PhoneSetup: NSObject, NSWindowDelegate {
+    private var window: NSWindow?
+    private lazy var setup = Setup()
 
-    var body: some Scene {
-        Window("Quota Rings Go", id: "setup") {
-            SetupView().preferredColorScheme(.dark)
+    func showOnce(defaults: UserDefaults) {
+        let key = "phoneSetupShown"
+        guard !defaults.bool(forKey: key) else { return }
+        defaults.set(true, forKey: key)
+        if !FileManager.default.fileExists(atPath: SyncSession.pairingFile.path) { show() }
+    }
+
+    func show() {
+        if let window {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
         }
-        .windowStyle(.hiddenTitleBar)
-        .windowResizability(.contentSize)
-    }
-}
-
-final class AppDelegate: NSObject, NSApplicationDelegate {
-    func applicationDidFinishLaunching(_ notification: Notification) {
+        setup.updateStatus()
+        let view = SetupView(setup: setup) { [weak self] in self?.window?.performClose(nil) }
+        let host = NSHostingController(rootView: view.preferredColorScheme(.dark))
+        let panel = NSWindow(contentViewController: host)
+        panel.title = "Quota Rings · 连接 iPhone"
+        panel.styleMask = [.titled, .closable, .fullSizeContentView]
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.appearance = NSAppearance(named: .darkAqua)
+        panel.isReleasedWhenClosed = false
+        panel.isMovableByWindowBackground = true
+        panel.isRestorable = false
+        panel.delegate = self
+        panel.setContentSize(host.view.fittingSize)
+        panel.center()
+        window = panel
         NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    func windowWillClose(_ notification: Notification) {
+        setup.cancel()
+        window = nil
+    }
 }
 
 private struct Frost: NSViewRepresentable {
@@ -35,7 +59,7 @@ private struct Frost: NSViewRepresentable {
 
 @MainActor
 private final class Setup: ObservableObject {
-    @Published var connected = (try? SyncSession.link()) != nil
+    @Published var connected = FileManager.default.fileExists(atPath: SyncSession.pairingFile.path)
     @Published var link: String?
     @Published var status = ""
     @Published var busy = false
@@ -79,7 +103,14 @@ private final class Setup: ObservableObject {
     }
 
     func updateStatus() {
-        guard connected && !busy && link == nil else { return }
+        guard !busy && link == nil else { return }
+        connected = FileManager.default.fileExists(atPath: SyncSession.pairingFile.path)
+        guard connected else { return }
+        guard (try? SyncSession.link()) != nil, FileManager.default.fileExists(atPath: SyncSession.agent.path) else {
+            failed = true
+            status = "配对记录不完整，请停止同步后重新连接"
+            return
+        }
         if FileManager.default.fileExists(atPath: SyncSession.failure.path) {
             failed = true
             status = "上次同步失败，稍后自动重试"
@@ -109,6 +140,8 @@ private final class Setup: ObservableObject {
                     let joined = try await Transport.joined(pair, challenge: challenge)
                     if Task.isCancelled { return }
                     if joined && Date() < expiration {
+                        // Finish a confirmed connection even if the user closes the guide.
+                        poll = nil
                         busy = true
                         link = nil
                         status = "手机已确认，正在同步…"
@@ -162,7 +195,8 @@ private final class Setup: ObservableObject {
 }
 
 private struct SetupView: View {
-    @StateObject private var setup = Setup()
+    @ObservedObject var setup: Setup
+    let close: () -> Void
     @State private var confirmingStop = false
     private let green = Color(red: 0.30, green: 0.90, blue: 0.51)
 
@@ -224,8 +258,9 @@ private struct SetupView: View {
             HStack(spacing: 11) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 46, height: 46)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Quota Rings Go").font(.system(size: 23, weight: .bold, design: .rounded))
-                    Text("在 iPhone 上查看 Mac 的四个圆环").font(.callout).foregroundStyle(.secondary)
+                    Text(setup.connected ? "iPhone 同步" : "连接 iPhone").font(.system(size: 22, weight: .bold))
+                    Text(setup.connected ? "已连接，关掉窗口后会继续同步" : "桌面四环已就绪，手机可以稍后连接")
+                        .font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if setup.connected {
@@ -235,12 +270,12 @@ private struct SetupView: View {
             }
             HStack(alignment: .center, spacing: 26) {
                 VStack(alignment: .leading, spacing: 15) {
-                    instruction("square.and.arrow.up", "把脚本发到 iPhone", "存入手机「iCloud 云盘 → Scriptable」，确认脚本列表里有 QuotaRingsGo。")
+                    instruction("square.and.arrow.up", "把脚本发到 iPhone", "先安装并打开 Scriptable，再把收到的脚本存入「iCloud 云盘 → Scriptable」。")
                     HStack(spacing: 14) {
                         Button("隔空投送", action: setup.airDrop)
                         Button("显示脚本", action: setup.showFile).buttonStyle(.link)
                     }.padding(.leading, 33)
-                    instruction("qrcode.viewfinder", "用 iPhone 相机扫码", "打开 Scriptable 链接，点「连接」。只用自己的手机扫描配对码。")
+                    instruction("qrcode.viewfinder", "用 iPhone 相机扫码", "确认脚本列表里有 QuotaRingsGo，再扫码打开 Scriptable，点「连接」。")
                     instruction("rectangle.stack", "添加主屏幕小组件", "添加中号 Scriptable，编辑小组件并选择 QuotaRingsGo。")
                 }.frame(width: 265, alignment: .leading)
                 pairing.frame(width: 210, height: 244)
@@ -249,8 +284,14 @@ private struct SetupView: View {
             HStack(spacing: 7) {
                 Image(systemName: setup.failed ? "exclamationmark.circle" : "lock.fill")
                     .foregroundStyle(setup.failed ? Color.orange : green)
-                Text(setup.status.isEmpty ? "手机接收脚本后，点「生成配对码」。" : setup.status)
+                Text(setup.status.isEmpty ? "手机确认后才会开启同步" : setup.status)
                     .font(.system(size: 13, weight: .medium))
+                Spacer()
+                Button("手机教程") {
+                    NSWorkspace.shared.open(URL(string: "https://github.com/Brandon030722/QuotaRings/blob/main/iOS/README.md")!)
+                }.buttonStyle(.link)
+                Button(setup.connected || setup.busy ? "完成" : "暂时跳过", action: close)
+                    .keyboardShortcut(.cancelAction)
             }
             Text("Mac 在线时每 10 分钟发送一次加密读数。ntfy.sh 可见网络地址、时间和随机频道名。iPhone 的刷新时间由系统安排。")
                 .foregroundStyle(.secondary).font(.system(size: 12)).lineSpacing(3)
@@ -267,8 +308,6 @@ private struct SetupView: View {
                                startPoint: .topLeading, endPoint: .bottomTrailing)
             }.ignoresSafeArea()
         }
-        .onAppear { setup.updateStatus() }
-        .onDisappear { setup.cancel() }
         .onReceive(Timer.publish(every: 30, on: .main, in: .common).autoconnect()) { _ in setup.updateStatus() }
         .alert("停止本机同步？", isPresented: $confirmingStop) {
             Button("停止同步", role: .destructive, action: setup.stop)

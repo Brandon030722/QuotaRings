@@ -5,6 +5,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let monitor = Monitor()
     private let inspector = DetailPanel()
     private let gatewayEditor = GatewayEditor()
+    private let phoneSetup = PhoneSetup()
     let card = GlassCard(frame: NSRect(origin: .zero, size: GlassCard.base))
     private let defaults = UserDefaults.standard
     private let panel = NSPanel(contentRect: NSRect(origin: .zero, size: GlassCard.base),
@@ -91,6 +92,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         render()
         panel.orderFrontRegardless()
         monitor.start()
+        phoneSetup.showOnce(defaults: defaults)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(refresh),
                                                           name: NSWorkspace.didWakeNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(constrain),
@@ -340,6 +342,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(.separator())
         add(menu, "添加自定义网关…", #selector(addGateway))
+        add(menu, "连接 iPhone…", #selector(connectPhone))
         if monitor.history.storageError { addInfo(menu, "历史保存出错，请检查本地存储") }
         add(menu, "在访达中显示历史数据库", #selector(showHistory))
         add(menu, "立即刷新", #selector(refresh))
@@ -359,6 +362,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func refresh() { monitor.refresh() }
+    @objc private func connectPhone() { phoneSetup.show() }
     @objc private func quit() { NSApp.terminate(nil) }
 
     @objc private func showHistory() {

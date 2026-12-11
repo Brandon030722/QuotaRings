@@ -2,10 +2,13 @@ APP := .build/QuotaRings.app
 .DEFAULT_GOAL := build
 CORE := Sources/Quota.swift Sources/QuotaHistory.swift Sources/HistoryStore.swift Sources/Gateway.swift Sources/LocalActivity.swift Sources/Remote.swift Sources/ClaudeBridge.swift
 SWIFT := xcrun swiftc -target $(shell uname -m)-apple-macos14.0
+RELAY := iOS/Remote/Transport.swift iOS/Remote/Session.swift
+DESKTOP := $(wildcard Sources/*.swift) $(RELAY) iOS/Remote/Setup.swift
+PHONE := .build/QuotaRingsGo.js iOS/Sync-iPhone.command iOS/Snapshot.js
 
-.PHONY: build check live run package
+.PHONY: build check live run package phone
 
-package: build
+package: build phone
 	bash Tools/package-mac.sh
 
 build: $(APP)/Contents/MacOS/QuotaRings
@@ -15,19 +18,37 @@ build: $(APP)/Contents/MacOS/QuotaRings
 	xcrun swift Tools/Icon.swift .build/QuotaRings.iconset
 	iconutil -c icns .build/QuotaRings.iconset -o $@
 
-$(APP)/Contents/MacOS/QuotaRings: $(wildcard Sources/*.swift) Info.plist Makefile OpenAI-Blossom.svg .build/QuotaRings.icns
+.build/QuotaRingsGo.js: iOS/QuotaRings.js iOS/Remote/Phone.js Tools/build-phone.mjs Makefile
+	npm install --prefix .build/go-deps --no-audit --no-fund --ignore-scripts --no-save @noble/ciphers@2.5.0 esbuild@0.28.2
+	node Tools/build-phone.mjs $@
+
+phone: $(PHONE)
+	bash Tools/package-phone.sh
+
+.build/QuotaSender: $(RELAY) iOS/Remote/Sender.swift Makefile
+	mkdir -p .build
+	$(SWIFT) -parse-as-library -O $(RELAY) iOS/Remote/Sender.swift -o $@
+	codesign --force --sign - $@
+
+$(APP)/Contents/MacOS/QuotaRings: $(DESKTOP) $(PHONE) .build/QuotaSender Info.plist Makefile OpenAI-Blossom.svg .build/QuotaRings.icns
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
-	cp OpenAI-Blossom.svg .build/QuotaRings.icns $(APP)/Contents/Resources/
+	cp OpenAI-Blossom.svg .build/QuotaRings.icns .build/QuotaSender $(PHONE) $(APP)/Contents/Resources/
 	cp Info.plist $(APP)/Contents/Info.plist
-	$(SWIFT) -parse-as-library -O Sources/*.swift -o $@
+	$(SWIFT) -parse-as-library -O $(DESKTOP) -o $@
 	codesign --force --sign - $(APP)
 
 .build/checks: $(CORE) Tests/Checks.swift Makefile
 	mkdir -p .build
 	$(SWIFT) -parse-as-library $(CORE) Tests/Checks.swift -o $@
 
-check: .build/checks
+.build/relay-fixture: iOS/Remote/Transport.swift Tests/RelayFixture.swift Makefile
+	mkdir -p .build
+	$(SWIFT) -parse-as-library iOS/Remote/Transport.swift Tests/RelayFixture.swift -o $@
+
+check: .build/checks .build/relay-fixture .build/QuotaRingsGo.js
 	.build/checks
+	node Tests/widget.mjs
+	node Tests/relay.mjs
 
 live: .build/checks
 	.build/checks --live

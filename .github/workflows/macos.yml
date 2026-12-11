@@ -1,0 +1,60 @@
+name: macOS desktop and iPhone
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check local history, phone cache and encrypted snapshots
+        run: make check
+      - name: Build and verify both archives
+        run: |
+          make package
+          ditto -x -k .build/QuotaRings-macOS.zip .build/unpacked
+          ditto -x -k .build/QuotaRings-iOS.zip .build/unpacked
+          installer=".build/unpacked/Install Quota Rings.app"
+          app="$installer/Contents/Resources/QuotaRings.app"
+          sender="$app/Contents/Resources/QuotaSender"
+          for item in "$installer" "$app" "$sender"; do
+            codesign --verify --strict --deep "$item"
+          done
+          for binary in "$installer/Contents/MacOS/Installer" "$app/Contents/MacOS/QuotaRings" "$sender"; do
+            lipo "$binary" -verify_arch arm64 x86_64
+          done
+          cmp .build/QuotaRingsGo.js "$app/Contents/Resources/QuotaRingsGo.js"
+          cmp .build/QuotaRingsGo.js .build/unpacked/QuotaRings-iOS/QuotaRingsGo.js
+          test -x .build/unpacked/QuotaRings-iOS/Sync-iPhone.command
+      - name: Install, launch and replace the running desktop app
+        timeout-minutes: 2
+        run: |
+          installer=".build/unpacked/Install Quota Rings.app"
+          target="$HOME/Applications/QuotaRings.app"
+          test ! -e "$target"
+          for attempt in first upgrade; do
+            echo "Testing $attempt installation"
+            open -n -W "$installer"
+            codesign --verify --strict --deep "$target"
+            cmp "$target/Contents/MacOS/QuotaRings" "$installer/Contents/Resources/QuotaRings.app/Contents/MacOS/QuotaRings"
+            for wait in {1..20}; do
+              if pgrep -x QuotaRings >/dev/null && defaults read local.quota-rings phoneSetupShown 2>/dev/null | grep -qx 1; then
+                break
+              fi
+              sleep 1
+            done
+            pgrep -x QuotaRings
+            test "$(defaults read local.quota-rings phoneSetupShown)" = 1
+            test ! -e "$HOME/Library/LaunchAgents/local.quota-rings.phone-relay.plist"
+          done

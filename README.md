@@ -1,8 +1,8 @@
 # Quota Rings
 
-桌面上的四个圆环，显示 AI 订阅额度、网关用量和 API 余额。点开某一天，可以看到各模型的 Token 消耗与成功调用次数。趋势和明细都存放在本机。
+用四个圆环查看 Codex、Antigravity、Claude Code 和 API 网关的剩余额度。点开某一天，能看到每个模型消耗的 Token 和成功调用次数。趋势和明细保存在本机。
 
-[**下载 macOS 版**](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-macOS.zip)　·　[**下载 Windows 版**](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Windows.exe)　·　[**iPhone 小组件**](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-iOS.zip)　·　[版本记录与 SHA-256](https://github.com/Brandon030722/QuotaRings/releases/latest)
+[**Mac 一键安装**](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-macOS.zip)　·　[**Windows 一键安装**](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Windows.exe)　·　[**iPhone 图文教程**](iOS/README.md)　·　[发布记录与 SHA-256](https://github.com/Brandon030722/QuotaRings/releases/latest)
 
 | macOS 实际渲染 | Windows 实际渲染 |
 | --- | --- |
@@ -10,30 +10,38 @@
 
 两张截图使用相同的演示读数。默认宽度 428，紧凑模式宽度 214。Windows 使用系统桌面合成器提供背景模糊，卡片边缘带渐变高光。桌面背景和系统透明效果会影响实际观感，系统缺少模糊支持时显示灰色底板。
 
-## 安装
+## 安装和首次启动
 
 | 平台 | 如何安装 | 安装位置 |
 | --- | --- | --- |
 | macOS 14+ · Apple 芯片和 Intel | 解压 ZIP，双击 **Install Quota Rings.app**。安装器会关闭本用户目录中正在运行的旧版，替换后自动打开 | `~/Applications/QuotaRings.app` |
 | Windows 10/11 · .NET Framework 4.8 | 双击 **QuotaRings-Windows.exe**。安装后自动启动，并添加开始菜单快捷方式。更新前右键圆环退出旧版 | `%LOCALAPPDATA%\Programs\QuotaRings\QuotaRings.exe` |
 
+**只在 Mac 上使用**，首次出现「连接 iPhone」时点左上角红色关闭键、按 Esc 或点「暂时跳过」。桌面四环会继续运行，下一次启动直接进入桌面。手机同步默认关闭。
+
+**连接额度来源**，先在对应的桌面客户端登录。打开 Codex 或 Antigravity 使用一次，等待本机上报读数。要接入 Claude Code、API 余额或自定义网关，右键圆环选择来源。点击有读数的环打开详情，长按查看重置倒计时。
+
 两个安装包都按当前用户安装。Mac 包使用本地临时签名，未通过 Apple 公证。Windows 包未使用商业代码签名。首次打开时，系统可能要求确认发布者。请核对 Release 附带的 `SHA256SUMS.txt`。如 macOS 提示无法验证开发者，可在确认来源后使用「系统设置 → 隐私与安全性 → 仍要打开」。[Apple 首次打开说明](https://support.apple.com/zh-cn/102445)
+
+## 在 iPhone 上看四环
+
+Mac 版内置配对引导和手机脚本。右键桌面四环或点菜单栏圆环，选择 **「连接 iPhone…」**。两个设备可以使用不同的 Apple 账户，配对后手机可以通过蜂窝网络接收读数。
+
+![Mac 上的连接 iPhone 引导，包含隔空投送、生成配对码和暂时跳过](iOS/images/mac-setup.png)
+
+1. iPhone 安装并打开 [Scriptable](https://apps.apple.com/cn/app/scriptable/id1405459188)。在 Mac 引导中点「隔空投送」，把 `QuotaRingsGo.js` 存入手机「文件 → iCloud 云盘 → Scriptable」。
+2. 在手机脚本列表里确认名称为 **QuotaRingsGo**。Mac 点「生成配对码」，用 iPhone 相机扫码，在 Scriptable 点「连接」。
+3. 长按 iPhone 主屏幕空白处，添加中号 Scriptable 小组件。长按组件，选择「编辑小组件」，将脚本设为 **QuotaRingsGo**。
+
+手机确认后，Mac 在登录和联网期间每 10 分钟向 ntfy.sh 发送一次端到端加密的四环快照。iOS 决定实际刷新时间。配对码包含私密连接信息，请只用自己的手机扫描。已经用独立版 Quota Rings Go 配对的用户可直接在主程序中管理原连接。
+
+[手机图文教程与故障排查](iOS/README.md) · [单独下载扫码脚本](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRingsGo.js) · [完整手机包，含 iCloud 同步和网关直查](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-iOS.zip)
 
 ## Windows 首次连接
 
 - **Antigravity** 在本机启动并登录后，应用会从本机 Hub 读取 Gemini 与 Claude / GPT 两个共享额度组。新安装默认放在第二、三环。点击详情中的模型名可查看同组模型。升级会保留已配置的环，右键可改选来源。
 - **Claude Code** 右键选「连接 Claude Code 状态栏…」，确认后重启 Claude Code，开始一次对话。状态栏会自动上报当前模型和客户端提供的限额。已配置其他状态栏时会保留原命令。四环已满时，可右键指定某一环为「Claude Code · 订阅」。
 - **CC Switch** 点击空环或右键选择一个位置，在来源下拉框选「CC Switch · 域名」，点击「测试并保存」。程序自动发现标准数据库中带单一 HTTPS 地址的 Codex 配置，按配置 ID 和地址读取密钥。最近模型和本机调用明细依赖 CC Switch 的代理日志。选用配置不会改变代理或切换供应商。
-
-## iPhone 主屏幕
-
-安装 App Store 的 Scriptable 后即可运行四环脚本，免去 Xcode 和定期重签。手机添加中号 Scriptable 小组件，编辑并选择 **QuotaRings**。[安装 Scriptable](https://apps.apple.com/cn/app/scriptable/id1405459188) · [完整设置与停用步骤](iOS/README.md)
-
-- **跨网络扫码同步**：通过 `bash Tools/package-phone.sh` 构建独立的 **Quota Rings Go**。在 Mac 上隔空投送脚本，手机扫码确认后选择 **QuotaRingsGo**。Mac 每 10 分钟发送加密快照，经 ntfy.sh 转发，手机可用蜂窝网络接收。构建需要 macOS、Swift 命令行工具和 Node.js，手机端解密库随脚本打包。
-- **两个 iCloud 账户**：将新版 `iOS/QuotaRings.js` 导入手机的 Scriptable，运行「跨账号同步四环」，只把专用文件夹共享给 Mac 的 Apple 账户。Mac 接受邀请后运行新版 `iOS/Sync-iPhone.command`，选 **3** 并输入配对码。此功能需使用含选项 3 的新版同步工具。
-- **同一 iCloud 账户**：在手机上打开 Scriptable，随后在 Mac 上双击 **Sync-iPhone.command** 并输入 **1**。
-
-同步默认关闭。使用文件夹模式时，Mac 每 5 分钟向选定的 iCloud 文件夹导出四环图标类型、数值、币种和时间。圆环排序以保存的位置为准。文件夹版的第四环还可从手机直接查询兼容的 HTTPS 网关。脚本请求最早 15 分钟后刷新，具体时间由 iOS 安排，离线时显示上次读数。[Apple 刷新机制](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date/)
 
 ## 从圆环到模型明细
 
@@ -66,6 +74,7 @@
 | Codex | 本地会话事件与账户查询 | 本机近期会话中的额度事件 |
 | Antigravity、Claude Code、CC Switch | 支持 | 支持 |
 | 长按倒计时、拖动换位、跟随最近模型 | 支持 | 支持 |
+| iPhone 扫码同步 | 主程序内置 | 暂未提供 |
 
 **Mac** 默认宽度为 428 点。拖动卡片可移动，按住 ⌘ 拖动圆环可换位。长按约 0.4 秒查看重置倒计时。在多周期圆环上滚动可切换周期。点开详情后，点击大圆环切换已用与剩余，点击重置时间切换倒计时和具体日期。详情卡的「… → 更换此环」可以指定来源。右键或点菜单栏图标可配置外观、大小和最近模型跟随。
 
@@ -98,16 +107,17 @@
 
 历史会记录时间、数值、模型名、请求标识的摘要及统计信息。聊天内容、原始接口响应和明文密钥不会写入历史。网络请求禁止重定向。网关凭据变更会切换历史序列。移除配置或卸载后历史文件仍保留，备份时请先退出应用。
 
-卸载前，可在右键菜单断开 Claude Code 状态栏并移除手动密钥配置。启用了 iPhone 同步的用户请先运行同步工具并输入 **2**。退出应用后，Mac 可将应用移入废纸篓，Windows 可移除安装目录和开始菜单里的 Quota Rings 快捷方式。
+卸载前，可在右键菜单断开 Claude Code 状态栏并移除手动密钥配置。扫码同步用户先打开「连接 iPhone… → 停止同步」，再在手机脚本内选「断开并清除手机读数」。使用过 iCloud 文件夹同步的用户请另行运行 `Sync-iPhone.command` 并输入 **2**。退出应用后，Mac 可将应用移入废纸篓，Windows 可移除安装目录和开始菜单里的 Quota Rings 快捷方式。
 
 ## 从源码构建
 
-Mac 需要支持 Swift 6 的 Xcode 命令行工具。项目使用 AppKit、SwiftUI、CryptoKit 和系统 SQLite。
+Mac 源码构建需要支持 Swift 6 的 Xcode 命令行工具、Node.js 和 npm。首次构建会将固定版本的 esbuild 和 @noble/ciphers 安装到 `.build/go-deps`，并将解密库打进手机脚本。发布的安装包已包含运行所需的资源。
 
 ```sh
-make check       # 固定样本，包含重启、去重、跨日和密钥隔离
+make check       # 本机历史、手机缓存、加密互通和篡改检测
 make run         # 本机构建并启动
-make package     # 通用安装包 .build/QuotaRings-macOS.zip
+make phone       # .build/QuotaRingsGo.js 和 .build/QuotaRings-iOS.zip
+make package     # 生成 Mac 通用安装包和手机包，均在 .build 目录
 ```
 
 已登录 Codex 和 Antigravity 时可运行 `make live` 查询本机客户端。Windows 需要 .NET SDK 和 .NET Framework 4.8 Developer Pack。在 PowerShell 中执行下列命令。

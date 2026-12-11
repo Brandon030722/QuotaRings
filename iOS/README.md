@@ -1,18 +1,62 @@
-# Quota Rings · iPhone 主屏幕小组件
+# 把 Quota Rings 放到 iPhone 主屏幕
 
-从 App Store 安装 Scriptable，由它运行四环脚本。这个方式不需要 Xcode、开发者会员或定期重签。[下载 Scriptable](https://apps.apple.com/cn/app/scriptable/id1405459188) · [Scriptable 小组件指南](https://scriptable.app/docs/first-widget/)
+**推荐使用扫码同步**。你需要一台运行 Quota Rings 1.5 或更高版本的 Mac，以及一部装有 Scriptable 的 iPhone。两台设备可以使用不同的 Apple 账户，手机离开家后也能通过蜂窝网络查看四环。使用 App Store 版 Scriptable 即可，免去 Xcode、开发者会员和定期重签。
 
-## 跨网络扫码同步
+[Mac 一键安装](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-macOS.zip) · [下载 Scriptable](https://apps.apple.com/cn/app/scriptable/id1405459188) · [直接下载 QuotaRingsGo.js](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRingsGo.js)
 
-使用独立的 **Quota Rings Go** 配对工具。两个设备可以登录不同的 Apple 账户，手机在蜂窝网络下也能更新。Mac 需要连接网络并运行 Quota Rings。
+![中号手机小组件的四环模拟预览](images/widget-preview.png)
 
-1. 打开 Mac 的 **Quota Rings Go.app**，点「隔空投送」。在 iPhone 接收 `QuotaRingsGo.js` 并存入「文件 → iCloud 云盘 → Scriptable」。确认 Scriptable 中的名称为 **QuotaRingsGo**。也可点「显示脚本」，将文件内容复制到手机同名脚本。
-2. Mac 点「生成配对码」。五分钟内用手机相机扫码，打开 Scriptable，点「连接」。保持两个窗口开启，等待预览。相机无法打开时，Mac 可点「复制配对链接」，在手机运行脚本，选择「粘贴配对链接」。链接包含私密配对材料，请只传给自己的设备。
-3. 在手机主屏幕添加中号 Scriptable 小组件，长按编辑并选择 **QuotaRingsGo**。已经有中号组件时直接换脚本即可。
+上图由手机绘制代码和演示数据生成，具体尺寸及外观随设备和系统主题变化。
 
-Mac 收到手机确认后才启动加密同步。登录期间每 10 分钟向 ntfy.sh 发送一份用 ChaCha20-Poly1305 加密的四环快照。中转服务可见网络地址、时间、消息大小和随机频道名。配对密钥由 Mac 在用户专用目录中保存，iPhone 使用 Scriptable 钥匙串。密钥通过配对码交给手机，中转只收到一次性确认和密文。手机缓存最近一次验证通过的四个读数，更新频率由 iOS 调度。Mac 休眠、离线或桌面版停止采集时，手机可能显示旧数据。[中转限额](https://docs.ntfy.sh/publish/) · [iOS 刷新机制](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date/)
+## 第一步　在 Mac 打开引导
 
-关闭配对窗口后会继续同步。要停用，在 Mac 的 **Quota Rings Go** 点「停止同步」，在手机脚本中选「断开并清除手机读数」。再次配对会生成新的密钥。之前启用过下方的 iCloud 文件夹同步时，可单独运行原来的 **Sync-iPhone.command**，输入 **2** 停止旧任务。
+解压 Mac 安装包，双击 **Install Quota Rings.app**。等桌面至少有一个圆环显示读数。首次启动时会出现下面的窗口。已经关闭过窗口的用户，右键桌面四环或点击菜单栏圆环，再选 **「连接 iPhone…」**。
+
+![Mac 版的可选 iPhone 引导窗口](images/mac-setup.png)
+
+只需要桌面版时，点红色关闭键、按 Esc 或点「暂时跳过」。下次启动会记住这个选择。之前已通过独立版 Quota Rings Go 配对的用户可直接打开该菜单管理连接。
+
+## 第二步　把脚本放到手机
+
+1. 在 iPhone 安装 Scriptable，打开一次，允许使用 iCloud 云盘。
+2. 在 Mac 引导中点 **「隔空投送」**，选择自己的 iPhone。在手机上接收 **QuotaRingsGo.js**，将它保存到「文件 → 浏览 → iCloud 云盘 → Scriptable」。
+3. 打开手机的 Scriptable，在列表里确认脚本名是 **QuotaRingsGo**。此处使用手机自己的文件夹，两个账户之间无需共享文件夹。
+
+如果隔空投送不方便，用手机 Safari 打开本页顶部的脚本下载链接，再把下载的文件移入 Scriptable 文件夹。也可点 Mac 引导里的「显示脚本」，复制整个文件的内容，在手机 Scriptable 新建同名脚本并粘贴。若出现 `QuotaRingsGo 2`，请先处理重名，再将要使用的脚本命名为 `QuotaRingsGo`。
+
+## 第三步　扫码连接
+
+1. 在 Mac 点 **「生成配对码」**，用 iPhone 自带的相机在 5 分钟内扫码。
+2. 轻点相机识别出的 Scriptable 链接，在手机上点 **「连接」**。保持两边的窗口打开，等待手机出现四环预览。
+3. Mac 显示「已连接」后可关闭引导窗口。配对码和配对链接包含解密凭据，只在自己的设备上使用，避免将它们放进截图或公开反馈。
+
+如果相机无法打开脚本，在 Mac 点「复制配对链接」，通过自己的设备安全传递链接。在 iPhone 里运行 **QuotaRingsGo**，点「粘贴配对链接」，输入链接并确认。推荐直接扫码，尤其是两个 Apple 账户不同的情况。
+
+## 第四步　添加到主屏幕
+
+长按 iPhone 主屏幕的空白位置，选择「编辑 → 添加小组件」或点左上角的「＋」。搜索 **Scriptable**，选中号横向组件并添加。长按刚添加的组件，选择「编辑小组件」，在 **Script** 一栏选 **QuotaRingsGo**。如果已有中号 Scriptable 小组件，可以直接改选脚本。[Scriptable 官方指南](https://scriptable.app/docs/first-widget/)
+
+## 更新、停用与隐私
+
+- **查看新读数**。Mac 保持登录、联网并运行桌面版时，每 10 分钟发送一次加密读数。手机请求最早 15 分钟后刷新，具体时间由 iOS 安排。想立刻检查时，在 Mac 引导中点「立即同步」，再在手机运行脚本，点「刷新并预览」。[Apple 小组件刷新机制](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date/)
+- **离线和休眠**。手机保留最近一次验证通过的四个读数。Mac 休眠、退出桌面程序或网络故障时，旧读数会变暗或标为缓存。桌面临时调整的最近模型顺序仅在 Mac 生效，手机按保存的位置显示。
+- **停止同步**。右键 Mac 四环，选择「连接 iPhone… → 停止同步」，再在手机运行脚本并选「断开并清除手机读数」。重新配对会生成新密钥。关闭窗口只会退出引导。曾用过 iCloud 文件夹同步的用户可运行原来的 `Sync-iPhone.command`，输入 **2** 单独停止旧任务。
+- **传输的内容**。手机确认后，Mac 的当前用户后台任务 `local.quota-rings.phone-relay` 发送用 ChaCha20-Poly1305 加密的四环快照。内容限于图标类型、剩余比例或余额及币种、读数时间、重置时间和发送时间。API 密钥、聊天、模型明细与历史数据库留在 Mac。配对密钥保存在 Mac 用户专用目录和手机的 Scriptable 钥匙串。
+- **中转服务**。ntfy.sh 接收一次性配对确认和加密快照，可见网络地址、时间、消息大小和随机频道名。服务的可用性和限额会影响更新。[服务限额](https://docs.ntfy.sh/publish/) · [缓存读取](https://docs.ntfy.sh/subscribe/api/)
+
+## 常见问题
+
+| 遇到的情况 | 处理方法 |
+| --- | --- |
+| 手机提示找不到脚本 | 确认列表里是 `QuotaRingsGo`，检查有无重复扩展名或数字后缀。 |
+| 扫码后未连接 | 确认 Mac 已显示额度，两端都能访问 ntfy.sh。若配对码已过期，重新生成后再扫。 |
+| 组件只显示一个网关或提示共享未连接 | 在主屏幕「编辑小组件」里，把文件夹版 `QuotaRings` 改成扫码版 `QuotaRingsGo`。 |
+| Mac 有读数，手机一直显示旧数据 | 在 Mac 的「连接 iPhone…」中检查上次同步时间，点「立即同步」，再在手机预览。检查系统是否允许后台项目运行。 |
+| 从独立版升级 | 继续用原来的手机脚本和配对。在主程序里管理连接即可，旧的独立窗口可以关闭。 |
+
+## 其他连接方式
+
+下面的文件夹模式和手机直查使用 **QuotaRings.js**，与上面的扫码模式各自独立。已经扫码成功的用户可以到此结束。[下载完整手机包](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-iOS.zip)
 
 ## 两个 iCloud 账户通过共享文件夹同步四环
 
@@ -41,7 +85,7 @@ Mac 收到手机确认后才启动加密同步。登录期间每 10 分钟向 nt
 
 通过测试后，地址和密钥由 Scriptable 钥匙串保存。请只运行可信脚本。要移除凭据，在 Scriptable 内运行 **QuotaRings**，选择「取消直查，恢复 Mac 第四环」。
 
-## 数据和时间
+## 文件夹模式的数据和时间
 
 - Mac 端由当前用户的 LaunchAgent `local.quota-rings.iphone` 在登录期间每 5 分钟读取本地数据库。它按保存的圆环位置和周期生成一份快照，最近模型引起的临时换位仅在桌面生效。Mac 休眠或桌面应用退出时，前三环可能停留在旧读数，启用直查的第四环可独立刷新。
 - 同账号模式把脚本和快照写入个人 iCloud 云盘。跨账号模式下，Mac 只向选定的共享文件夹写入快照。快照仅包含图标类型、剩余比例或余额及币种、读数时间、可用的重置时间。网关地址、密钥、聊天、调用明细和趋势历史均留在原设备。手机在本地缓存上次快照。
