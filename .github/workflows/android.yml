@@ -19,9 +19,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - name: Build app and isolated test APK
         run: |
-          sdkmanager "build-tools;35.0.0" "platforms;android-35"
           bash Android/build.sh debug
           bash Android/build.sh test
       - name: Enable KVM for the Android emulator
