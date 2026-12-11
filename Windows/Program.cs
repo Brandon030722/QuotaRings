@@ -8,10 +8,12 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Map = System.Collections.Generic.Dictionary<string, object>;
 
 [assembly: AssemblyTitle("Quota Rings")]
 [assembly: AssemblyProduct("Quota Rings")]
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)]
 
 namespace QuotaRings
 {
@@ -25,6 +27,7 @@ namespace QuotaRings
         public static int Main(string[] args)
         {
             bool test = args.Length == 2 && args[0] == "--verify";
+            if (args.Length == 1 && args[0] == "--claude-status") return ClaudeStatus.Receive();
             try
             {
                 if (test) return Verify(args[1]);
@@ -100,20 +103,69 @@ namespace QuotaRings
             if (saved.Display() != "73%" || day.Calls.Count != 3 || day.Models().Count() != 2 ||
                 day.Models().First().Tokens != 190000 || day.Models().First().Count != 2 || saved.History.Count != 1)
                 throw new Exception("Model history");
+            ValidateSources(output);
             var app = new Application();
             var widget = new Widget(true);
-            widget.Preview(saved, "2026-04-14");
             widget.Show();
-            widget.UpdateLayout();
-            var bitmap = new RenderTargetBitmap(428, 403, 96, 96, PixelFormats.Pbgra32);
-            bitmap.Render(widget);
-            var encoder = new PngBitmapEncoder();
-            encoder.Frames.Add(BitmapFrame.Create(bitmap));
-            using (var file = File.Create(output)) encoder.Save(file);
+            for (int i = 1; i <= 13; i++)
+                saved.Days["2026-04-" + i.ToString("00")] = new DailyUsage { Tokens = (i * 317000) % 1000000 };
+            saved.ResetAt = Sources.Now + 14762;
+            saved.Reset = DateTime.Now.AddSeconds(14762).ToString("MM-dd HH:mm");
+            foreach (var page in new[] { "widget", "summary", "daily", "day", "trend" })
+            {
+                var window = widget.Preview(saved, page);
+                window.UpdateLayout();
+                var bitmap = new RenderTargetBitmap((int)window.Width, (int)window.Height, 96, 96, PixelFormats.Pbgra32);
+                bitmap.Render(window);
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                var fileName = page == "widget" ? output : Path.Combine(Path.GetDirectoryName(output), "Windows-" + page + ".png");
+                using (var file = File.Create(fileName)) encoder.Save(file);
+            }
             widget.Close();
             app.Shutdown();
             Directory.Delete(Storage.Folder, true);
             return 0;
+        }
+
+        static void ValidateSources(string output)
+        {
+            var json = Storage.Json();
+            var hub = json.Deserialize<Map>(@"{""response"":{""groups"":[
+                {""displayName"":""Gemini Models"",""buckets"":[{""window"":""weekly"",""remainingFraction"":0.65},{""window"":""5h"",""remainingFraction"":0.96}]},
+                {""displayName"":""Claude / GPT"",""buckets"":[{""window"":""5h"",""remainingFraction"":0.4}]}]}}");
+            var groups = Antigravity.Decode(hub, new System.Collections.Generic.Dictionary<string,string> {
+                ["g"] = "Gemini Example", ["c"] = "Claude Example" });
+            if (groups["gemini"].Display() != "65%" || groups["partner"].Models.Single() != "Claude Example")
+                throw new Exception("Hub quota group");
+            groups["gemini"].Select("5 小时");
+            if (groups["gemini"].Display() != "96%") throw new Exception("Quota period");
+
+            var settings = Path.Combine(Storage.Folder, "settings.json");
+            File.WriteAllText(settings, @"{""theme"":""dark""}");
+            ClaudeStatus.ConfigureFile(settings, true);
+            ClaudeStatus.ConfigureFile(settings, false);
+            if (!File.ReadAllText(settings).Contains("dark")) throw new Exception("Lost settings");
+            var occupied = @"{""statusLine"":{""command"":""custom""}}";
+            File.WriteAllText(settings, occupied);
+            try { ClaudeStatus.ConfigureFile(settings, true); throw new Exception("Existing status line replaced"); }
+            catch (InvalidDataException) { }
+            if (File.ReadAllText(settings) != occupied) throw new Exception("Settings changed");
+            var status = ClaudeStatus.Parse(json.Deserialize<Map>(@"{""model"":{""display_name"":""Claude Example""},
+                ""rate_limits"":{""five_hour"":{""used_percentage"":38},""seven_day"":{""used_percentage"":11}}}"));
+            if (status.Display() != "62%" || status.Meters.Count != 2) throw new Exception("Claude status");
+
+            SwitchDb.FileName = Path.Combine(Path.GetDirectoryName(output), "switch-fixture.db");
+            var option = SwitchDb.Choices().Single();
+            var selected = new Profile { Server = option.Server, SwitchId = option.Id };
+            if (selected.Key() != "fixture" || SwitchDb.Recent()?[1] != "Nova") throw new Exception("Provider selection");
+            var local = new Archive { Zone = "UTC" };
+            local.Days.Add("2026-04-14", new DailyUsage { Tokens = 100 });
+            SwitchDb.Supplement(selected, local);
+            if (local.Days.Values.Single().Models().Single().Tokens != 40) throw new Exception("Proxy log isolation");
+            selected.Server = "https://changed.invalid";
+            try { selected.Key(); throw new Exception("Changed address accepted"); }
+            catch (InvalidDataException) { }
         }
     }
 }

@@ -30,8 +30,16 @@ namespace QuotaRings
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             Background = new SolidColorBrush(Color.FromRgb(239, 242, 246));
             Content = new ScrollViewer { Content = form, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            kind.ItemsSource = new[] { "自定义网关", "DeepSeek", "OpenRouter", "Codex · 本机日志" };
-            kind.SelectedIndex = profile != null && profile.Local ? 3 : 0;
+            var builtin = new[] { "codex", "gemini", "partner", "claude" };
+            foreach (var label in new[] { "自定义网关", "DeepSeek", "OpenRouter" }) kind.Items.Add(label);
+            foreach (var id in builtin) kind.Items.Add(Profile.Builtin(id).Name);
+            foreach (var choice in SwitchDb.Choices()) kind.Items.Add(choice);
+            kind.SelectedIndex = profile != null && profile.Local ? 3 + Array.IndexOf(builtin, profile.Icon()) : 0;
+            if (profile?.SwitchId != null)
+            {
+                foreach (var item in kind.Items)
+                    if (item is SwitchDb.Choice option && option.Id == profile.SwitchId) kind.SelectedItem = option;
+            }
             form.Children.Add(kind);
             form.Children.Add(network);
             mode.ItemsSource = new[] { "自动识别", "剩余百分比（0–100）", "已用 / 总额", "剩余 / 总额", "余额 · 人民币", "余额 · 美元" };
@@ -54,19 +62,39 @@ namespace QuotaRings
                 mode.SelectedIndex = profile.Mode;
                 apiHeader.IsChecked = profile.ApiHeader;
             }
-            network.Visibility = kind.SelectedIndex == 3 ? Visibility.Collapsed : Visibility.Visible;
+            Action update = () => {
+                int i = kind.SelectedIndex;
+                var chosen = kind.SelectedItem as SwitchDb.Choice;
+                network.Visibility = i >= 3 && chosen == null ? Visibility.Collapsed : Visibility.Visible;
+                address.IsEnabled = chosen == null;
+                secret.IsEnabled = chosen == null;
+                message.Text = chosen != null ? "从对应 CC Switch 配置读取密钥。地址和配置需一致。" :
+                    i == 6 ? "首次使用请连接状态栏，随后由 Claude Code 自动上报额度。" :
+                    i == 4 || i == 5 ? "读取正在运行的 Antigravity 本机 Hub。" : "";
+            };
+            update();
             kind.SelectionChanged += delegate {
                 int i = kind.SelectedIndex;
-                network.Visibility = i == 3 ? Visibility.Collapsed : Visibility.Visible;
+                update();
                 name.Text = i == 1 ? "DeepSeek" : i == 2 ? "OpenRouter" : "";
                 address.Text = i == 1 ? "https://api.deepseek.com" : i == 2 ? "https://openrouter.ai" : "";
                 route.Text = i == 1 ? "/user/balance" : i == 2 ? "/api/v1/credits" : "";
+                if (kind.SelectedItem is SwitchDb.Choice choice)
+                {
+                    address.Text = choice.Server;
+                    name.Text = new Uri(choice.Server).Host;
+                }
                 secret.Clear(); mode.SelectedIndex = 0; apiHeader.IsChecked = false;
             };
             form.Children.Add(message);
             var save = new Button { Content = "测试并保存", Padding = new Thickness(8), IsDefault = true };
             save.Click += async delegate {
-                if (kind.SelectedIndex == 3) { Result = new Profile { Name = "Codex", Local = true }; DialogResult = true; return; }
+                if (kind.SelectedIndex >= 3 && kind.SelectedIndex < 7)
+                {
+                    Result = Profile.Builtin(builtin[kind.SelectedIndex - 3]);
+                    DialogResult = true;
+                    return;
+                }
                 form.IsEnabled = false;
                 message.Text = "正在查询额度…";
                 try
@@ -74,12 +102,16 @@ namespace QuotaRings
                     var p = new Profile { Name = name.Text.Trim(), Route = route.Text.Trim(), Server = Sources.Normalize(address.Text),
                         Mode = mode.SelectedIndex, Field = field.Text.Trim(), Limit = limit.Text.Trim(), ApiHeader = apiHeader.IsChecked == true };
                     if (p.Name == "") p.Name = new Uri(p.Server).Host;
-                    var key = secret.Password.Trim();
-                    if (key == "" && previous != null && previous.Server == p.Server) key = previous.Key();
-                    if (key == "" || p.Name.Contains(key) || p.Server.Contains(key) || p.Route.Contains(key)
-                        || p.Field.Contains(key) || p.Limit.Contains(key))
-                        throw new InvalidDataException("请只在密钥栏中填写密钥");
-                    p.SetKey(key);
+                    if (kind.SelectedItem is SwitchDb.Choice choice) p.SwitchId = choice.Id;
+                    else
+                    {
+                        var key = secret.Password.Trim();
+                        if (key == "" && previous?.SwitchId == null && previous?.Server == p.Server) key = previous.Key();
+                        if (key == "" || p.Name.Contains(key) || p.Server.Contains(key) || p.Route.Contains(key)
+                            || p.Field.Contains(key) || p.Limit.Contains(key))
+                            throw new InvalidDataException("请只在密钥栏中填写密钥");
+                        p.SetKey(key);
+                    }
                     await Sources.Fetch(p);
                     if (IsVisible) { Result = p; DialogResult = true; }
                 }

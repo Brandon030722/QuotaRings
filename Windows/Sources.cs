@@ -32,11 +32,20 @@ namespace QuotaRings
 
         public static async Task<Archive> Fetch(Profile profile)
         {
-            if (profile.Local) return await Task.Run(() => LocalCodex());
+            if (profile.Local)
+            {
+                if (profile.Provider == "claude") return await Task.Run(() => ClaudeStatus.Load());
+                if (profile.Provider == "partner" || profile.Provider == "gemini")
+                    return await Antigravity.Read(profile.Provider);
+                return await Task.Run(() => LocalCodex());
+            }
             var server = Normalize(profile.Server);
             var automatic = profile.Mode == 0 && String.IsNullOrEmpty(profile.Route);
             var routes = automatic ? new[] { "/api/stats", "/api/usage/token/", "/v1/usage", "/user/balance", "/api/v1/credits" }
                                    : new[] { profile.Route };
+            var key = profile.Key();
+            if (String.IsNullOrWhiteSpace(key) || key.Any(Char.IsWhiteSpace)) throw new InvalidDataException("请检查密钥");
+            var series = Storage.Hash(server + "\n" + key);
             foreach (var route in routes)
             {
                 if (String.IsNullOrEmpty(route) || !Regex.IsMatch(route, @"^/[a-zA-Z0-9_~./-]+\z")
@@ -44,8 +53,6 @@ namespace QuotaRings
                     throw new InvalidDataException("填写以 / 开头的额度查询路径");
                 using (var req = new HttpRequestMessage(HttpMethod.Get, server + route))
                 {
-                    var key = profile.Key();
-                    if (key.Any(Char.IsWhiteSpace)) throw new InvalidDataException("请检查密钥");
                     req.Headers.Add(profile.ApiHeader ? "x-api-key" : "Authorization", profile.ApiHeader ? key : "Bearer " + key);
                     using (var response = await Http.SendAsync(req))
                     {
@@ -59,6 +66,11 @@ namespace QuotaRings
                         try
                         {
                             var result = Decode(profile, Storage.Json().Deserialize<Map>(text));
+                            if (!String.IsNullOrEmpty(profile.SwitchId))
+                            {
+                                profile.Series = series;
+                                SwitchDb.Supplement(profile, result);
+                            }
                             profile.Route = route;
                             return result;
                         }
@@ -70,7 +82,7 @@ namespace QuotaRings
             throw new InvalidDataException("请检查密钥或指定额度查询路径和字段");
         }
 
-        static object Field(object node, string path)
+        internal static object Field(object node, string path)
         {
             if (String.IsNullOrWhiteSpace(path)) return null;
             foreach (var key in path.Split('.'))
@@ -85,12 +97,12 @@ namespace QuotaRings
             return node;
         }
 
-        static IEnumerable<Map> Rows(Map map, string path)
+        internal static IEnumerable<Map> Rows(Map map, string path)
         {
             return (Field(map, path) as System.Collections.IList ?? new object[0]).OfType<Map>();
         }
 
-        static double? Number(object value)
+        internal static double? Number(object value)
         {
             double result;
             if (!Double.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), NumberStyles.Float,
@@ -98,7 +110,7 @@ namespace QuotaRings
             return result;
         }
 
-        static long? Count(object map, string path)
+        internal static long? Count(object map, string path)
         {
             var n = Number(Field(map, path));
             if (!n.HasValue || n < 0 || n > 1000000000000000 || Math.Truncate(n.Value) != n) return null;
@@ -138,10 +150,28 @@ namespace QuotaRings
                     throw new InvalidDataException("网关未授权");
                 var tokenLimit = Number(Field(obj, "current_user.daily_limit")) ?? 0;
                 var creditLimit = Number(Field(obj, "current_user.daily_credit_limit")) ?? 0;
-                double tokens = tokenLimit > 0 ? Remaining(Required(obj, "today_used_tokens"), tokenLimit) : 101;
-                double credit = creditLimit > 0 ? Remaining(Required(obj, "today_credit"), creditLimit) : 101;
-                a.Value = Math.Min(tokens, credit);
-                a.Label = tokens <= credit ? "每日 Token" : "每日 Credit";
+                var zone = Field(obj, "timezone") as string;
+                a.Zone = zone;
+                long? reset = null;
+                if ((zone == "Asia/Shanghai" || zone == "UTC") && DateTime.TryParseExact(
+                    Field(obj, "current_date") as string, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
+                    reset = new DateTimeOffset(day.AddDays(1), TimeSpan.FromHours(zone == "UTC" ? 0 : 8)).ToUnixTimeSeconds();
+                if (tokenLimit > 0)
+                {
+                    var used = Required(obj, "today_used_tokens");
+                    a.Usage = $"已用 {used:N0} / {tokenLimit:N0}";
+                    a.Meters.Add(new Meter { Name = "每日 Token", Value = Remaining(used, tokenLimit), ResetAt = reset });
+                }
+                if (creditLimit > 0) a.Meters.Add(new Meter { Name = "每日 Credit",
+                    Value = Remaining(Required(obj, "today_credit"), creditLimit), ResetAt = reset });
+                if (a.Meters.Count == 0) throw new InvalidDataException("没有可计算的额度上限");
+                a.Select(null);
+                foreach (var field in new[] { "allowed_models", "gemini_allowed_models" })
+                {
+                    if (field == "gemini_allowed_models" && !Object.Equals(Field(obj, "gemini_enabled"), true)) continue;
+                    if (Field(obj, field) is System.Collections.IList list)
+                        a.Models.AddRange(list.OfType<string>().Where(ValidModel));
+                }
                 AddDays(a, obj);
             }
             else if (Field(obj, "balance_infos.0.total_balance") != null)
@@ -208,7 +238,7 @@ namespace QuotaRings
                         DateTimeStyles.None, out stamp)) continue;
                 if (zone == "Asia/Shanghai") stamp = stamp.ToOffset(TimeSpan.FromHours(8));
                 if (zone == "UTC") stamp = stamp.ToUniversalTime();
-                if (stamp > latest) { latest = stamp; a.Model = model; }
+                if (stamp > latest) { latest = stamp; a.Model = model; a.Activity = stamp.ToUnixTimeSeconds(); }
                 DailyUsage day;
                 if (a.Days.TryGetValue(stamp.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), out day))
                     day.Calls[Storage.Hash(id)] = new UsageCall { Model = model, Tokens = count.Value };
@@ -238,21 +268,39 @@ namespace QuotaRings
                     if (Field(evt, "payload.type") as string != "token_count") continue;
                     DateTimeOffset at;
                     if (!DateTimeOffset.TryParse(Field(evt, "timestamp") as string, out at)) continue;
-                    var best = new Archive { Updated = at.ToUnixTimeSeconds(), Value = 101 };
+                    var best = new Archive { Updated = at.ToUnixTimeSeconds() };
                     foreach (var field in new[] { "primary", "secondary" })
                     {
                         var quota = Field(evt, "payload.rate_limits." + field);
                         var used = Number(Field(quota, "used_percent"));
                         var reset = Count(quota, "resets_at");
-                        if (!used.HasValue || used < 0 || used > 100 || reset <= Now || 100 - used >= best.Value) continue;
-                        best.Value = 100 - used.Value;
-                        best.Label = Count(quota, "window_minutes") == 10080 ? "每周额度" : "当前额度";
-                        if (reset.HasValue) best.Reset = DateTimeOffset.FromUnixTimeSeconds(reset.Value).LocalDateTime.ToString("MM-dd HH:mm");
+                        if (!used.HasValue || used < 0 || used > 100 || reset <= Now) continue;
+                        var mins = Count(quota, "window_minutes");
+                        best.Meters.Add(new Meter { Name = mins == 10080 ? "每周" : mins == 300 ? "5 小时" :
+                            mins == 1440 ? "每天" : field == "primary" ? "主要额度" : "次要额度",
+                            Value = 100 - used.Value, ResetAt = reset });
                     }
-                    if (best.Value <= 100) return best;
+                    if (best.Meters.Count > 0)
+                    {
+                        best.Activity = best.Updated;
+                        foreach (var ctx in text.Split('\n').Reverse().Where(s => s.Length < 65536 && s.Contains("\"turn_context\"")))
+                        {
+                            try
+                            {
+                                var model = Field(Storage.Json().Deserialize<Map>(ctx), "payload.model") as string;
+                                if (ValidModel(model)) { best.Model = model; break; }
+                            }
+                            catch (ArgumentException) { }
+                        }
+                        best.Select(null);
+                        return best;
+                    }
                 }
             }
             throw new InvalidDataException("等待 Codex 上报有效额度");
         }
+
+        public static bool ValidModel(string model) => !String.IsNullOrWhiteSpace(model) && model.Length <= 120
+            && !model.Any(Char.IsControl) && !model.StartsWith("sk-") && !model.StartsWith("Bearer ");
     }
 }

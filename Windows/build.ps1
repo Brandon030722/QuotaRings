@@ -10,5 +10,5 @@ $assemblies = @("mscorlib", "System", "System.Core", "System.Xml", "System.Xaml"
     "System.Security", "System.Web.Extensions", "System.Net.Http", "WindowsBase", "PresentationCore", "PresentationFramework")
 $refs = $assemblies | ForEach-Object { "/reference:$ref\$_.dll" }
 $src = (Get-ChildItem "$PSScriptRoot\*.cs").FullName
-& dotnet $compiler /nologo /noconfig /nostdlib /langversion:5 /deterministic /target:winexe /optimize+ /platform:anycpu /codepage:65001 "/win32icon:$PSScriptRoot\QuotaRings.ico" "/out:$build\QuotaRings-Windows.exe" $refs $src
+& dotnet $compiler /nologo /noconfig /nostdlib /langversion:7.3 /deterministic /target:winexe /optimize+ /platform:anycpu /codepage:65001 "/resource:$root\OpenAI-Blossom.svg,OpenAI-Blossom.svg" "/win32icon:$PSScriptRoot\QuotaRings.ico" "/out:$build\QuotaRings-Windows.exe" $refs $src
 if ($LASTEXITCODE -ne 0) { throw "C# build failed" }

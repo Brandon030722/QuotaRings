@@ -14,6 +14,24 @@ namespace QuotaRings
         public string Name, Server, Route, Secret, Series, Field, Limit;
         public int Mode;
         public bool Local, ApiHeader;
+        public string Provider, SwitchId, Period;
+
+        public static Profile Builtin(string id)
+        {
+            string name = id == "codex" ? "ChatGPT · Codex" :
+                id == "gemini" ? "Antigravity · Gemini" :
+                id == "partner" ? "Antigravity · Claude / GPT" : "Claude Code · 订阅";
+            return new Profile { Local = true, Provider = id, Name = name };
+        }
+
+        public string Icon()
+        {
+            if (Local) return Provider ?? "codex";
+            var host = new Uri(Server).Host;
+            if (host == "api.deepseek.com") return "deepseek";
+            if (host == "openrouter.ai") return "openrouter";
+            return "gateway";
+        }
 
         public void SetKey(string key)
         {
@@ -24,6 +42,7 @@ namespace QuotaRings
 
         public string Key()
         {
+            if (!String.IsNullOrEmpty(SwitchId)) return SwitchDb.Credential(this);
             return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(Secret),
                 Encoding.UTF8.GetBytes(Server), DataProtectionScope.CurrentUser));
         }
@@ -37,6 +56,7 @@ namespace QuotaRings
 
     public class DailyUsage
     {
+        public bool Local;
         public long Tokens;
         public int? Requests;
         public Dictionary<string, UsageCall> Calls = new Dictionary<string, UsageCall>();
@@ -50,6 +70,7 @@ namespace QuotaRings
 
         public string Coverage()
         {
+            if (Local) return "仅本机代理记录 · 输入和输出合计";
             if (Calls.Count == 0) return Requests == 0 && Tokens == 0 ? "当日没有调用" : "仅有当日汇总";
             if (Requests == Calls.Count && Tokens == Calls.Values.Sum(c => c.Tokens)) return "明细与当日总量一致";
             return "已归集 " + Calls.Count + (Requests.HasValue ? " / " + Requests : "") + " 次 · 部分明细";
@@ -67,6 +88,14 @@ namespace QuotaRings
     {
         public long Time;
         public double Value;
+        public string Period;
+    }
+
+    public class Meter
+    {
+        public string Name;
+        public double Value;
+        public long? ResetAt;
     }
 
     public class Archive
@@ -75,6 +104,11 @@ namespace QuotaRings
         public List<PointSample> History = new List<PointSample>();
         public string Unit = "%";
         public string Label, Model, Reset;
+        public long? ResetAt;
+        public List<Meter> Meters = new List<Meter>();
+        public List<string> Models = new List<string>();
+        public long Activity;
+        public string Usage, Zone;
         public double Value;
         public long Updated;
 
@@ -88,19 +122,46 @@ namespace QuotaRings
                 {
                     previous.Tokens = pair.Value.Tokens;
                     previous.Requests = pair.Value.Requests;
-                    foreach (var call in pair.Value.Calls) previous.Calls[call.Key] = call.Value;
+                    if (previous.Local && !pair.Value.Local && pair.Value.Calls.Count > 0) previous.Calls.Clear();
+                    if (previous.Calls.Count == 0) previous.Local = pair.Value.Local;
+                    if (previous.Local == pair.Value.Local)
+                        foreach (var call in pair.Value.Calls) previous.Calls[call.Key] = call.Value;
                 }
             }
             if (current.Updated < Updated) return;
             Label = current.Label;
             Model = current.Model;
             Reset = current.Reset;
+            ResetAt = current.ResetAt;
+            Meters = current.Meters;
+            Models = current.Models;
+            Activity = current.Activity;
+            Usage = current.Usage;
+            Zone = current.Zone;
             Unit = current.Unit;
             Value = current.Value;
             Updated = current.Updated;
-            var last = History.LastOrDefault();
-            if (last == null || last.Value != Value || Updated - last.Time >= 60)
-                History.Add(new PointSample { Time = Updated, Value = Value });
+            if (Meters.Count == 0) Record(Label, Value);
+            else foreach (var meter in Meters) Record(meter.Name, meter.Value);
+        }
+
+        void Record(string period, double value)
+        {
+            var last = History.LastOrDefault(p => p.Period == period);
+            if (last == null || last.Value != value || Updated - last.Time >= 60)
+                History.Add(new PointSample { Time = Updated, Value = value, Period = period });
+        }
+
+        public void Select(string period)
+        {
+            var valid = Meters.Where(m => !m.ResetAt.HasValue || m.ResetAt > Sources.Now).ToList();
+            var meter = valid.FirstOrDefault(m => m.Name == period) ?? valid.OrderBy(m => m.Value).FirstOrDefault()
+                ?? Meters.OrderBy(m => m.Value).FirstOrDefault();
+            if (meter == null) return;
+            Label = meter.Name;
+            Value = meter.Value;
+            ResetAt = meter.ResetAt;
+            Reset = ResetAt.HasValue ? DateTimeOffset.FromUnixTimeSeconds(ResetAt.Value).LocalDateTime.ToString("MM-dd HH:mm") : null;
         }
 
         public string Display()
@@ -151,7 +212,7 @@ namespace QuotaRings
 
         public static string Key(Profile profile)
         {
-            if (profile.Local) return "codex";
+            if (profile.Local) return profile.Provider ?? "codex";
             return Hash(profile.Series + "|" + profile.Mode + "|" + profile.Field + "|" + profile.Limit);
         }
     }

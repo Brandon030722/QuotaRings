@@ -22,9 +22,21 @@ jobs:
         run: |
           $exe = (Resolve-Path ".build\QuotaRings-Windows.exe").Path
           $image = Join-Path $PWD ".build\Windows-demo.png"
+          python Tests/windows_fixture.py .build/switch-fixture.db
           $test = Start-Process $exe -ArgumentList @('--verify', $image) -PassThru -Wait
           if (Test-Path "$image.error") { Get-Content "$image.error" }
           if ($test.ExitCode -ne 0 -or !(Test-Path $image)) { throw "Smoke test failed" }
+          $process = [System.Diagnostics.Process]::new()
+          $process.StartInfo = [System.Diagnostics.ProcessStartInfo]::new($exe, '--claude-status')
+          $process.StartInfo.UseShellExecute = $false
+          $process.StartInfo.RedirectStandardInput = $true
+          $process.StartInfo.RedirectStandardOutput = $true
+          $process.Start() | Out-Null
+          $process.StandardInput.WriteLine('{"model":{"display_name":"Demo"},"rate_limits":{"five_hour":{"used_percentage":17}}}')
+          $process.StandardInput.Close()
+          if (!$process.WaitForExit(10000) -or $process.ExitCode -ne 0 -or $process.StandardOutput.ReadToEnd() -notmatch '83%') {
+            throw "Claude Code pipe test failed"
+          }
       - name: Test per-user installation and launch
         shell: pwsh
         run: |
@@ -49,5 +61,5 @@ jobs:
           name: QuotaRings-Windows
           path: |
             .build/QuotaRings-Windows.exe
-            .build/Windows-demo.png
+            .build/Windows-*.png
           if-no-files-found: error
