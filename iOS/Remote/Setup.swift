@@ -1,0 +1,278 @@
+import AppKit
+import CoreImage.CIFilterBuiltins
+import SwiftUI
+
+@main
+struct SetupApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+
+    var body: some Scene {
+        Window("Quota Rings Go", id: "setup") {
+            SetupView().preferredColorScheme(.dark)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.activate(ignoringOtherApps: true)
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
+
+private struct Frost: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .hudWindow
+        view.state = .active
+        view.blendingMode = .behindWindow
+        return view
+    }
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+}
+
+@MainActor
+private final class Setup: ObservableObject {
+    @Published var connected = (try? SyncSession.link()) != nil
+    @Published var link: String?
+    @Published var status = ""
+    @Published var busy = false
+    @Published var failed = false
+    private var poll: Task<Void, Never>?
+    private var share: NSSharingService?
+    private var script: URL { Bundle.main.url(forResource: "QuotaRingsGo", withExtension: "js")! }
+
+    func airDrop() {
+        share = NSSharingService(named: .sendViaAirDrop)
+        if let share, share.canPerform(withItems: [script]) { share.perform(withItems: [script]) }
+        else { showFile() }
+    }
+
+    func showFile() { NSWorkspace.shared.activateFileViewerSelecting([script]) }
+
+    func cancel() {
+        poll?.cancel()
+        poll = nil
+        link = nil
+        failed = false
+        status = ""
+    }
+
+    func copyLink() {
+        guard let link else { return }
+        let board = NSPasteboard.general
+        board.clearContents()
+        board.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        board.setString(link, forType: .string)
+        let version = board.changeCount
+        status = "已复制私密链接，60 秒后清除"
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
+            if board.changeCount == version { board.clearContents() }
+        }
+    }
+
+    func report(_ error: Error) {
+        failed = true
+        status = (error as? SyncError ?? .local).rawValue
+    }
+
+    func updateStatus() {
+        guard connected && !busy && link == nil else { return }
+        if FileManager.default.fileExists(atPath: SyncSession.failure.path) {
+            failed = true
+            status = "上次同步失败，稍后自动重试"
+        } else if let date = try? SyncSession.lastUpdate.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate {
+            failed = false
+            status = "上次同步 " + date.formatted(date: .omitted, time: .standard)
+        }
+    }
+
+    func pair() {
+        cancel()
+        if connected {
+            do { link = try SyncSession.link().pairing }
+            catch { report(error) }
+            return
+        }
+        let pair = Link()
+        let challenge = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
+        link = pair.pairing + "." + challenge
+        status = "等待手机确认 · 二维码 5 分钟内有效"
+        poll = Task {
+            let expiration = Date().addingTimeInterval(300)
+            var failures = 0
+            while Date() < expiration {
+                if Task.isCancelled { return }
+                do {
+                    let joined = try await Transport.joined(pair, challenge: challenge)
+                    if Task.isCancelled { return }
+                    if joined && Date() < expiration {
+                        busy = true
+                        link = nil
+                        status = "手机已确认，正在同步…"
+                        do {
+                            try await SyncSession.start(pair)
+                            connected = true
+                            status = "已连接 · 关闭窗口后继续同步"
+                        } catch { report(error) }
+                        busy = false
+                        return
+                    }
+                    failures = 0
+                } catch {
+                    if Task.isCancelled { return }
+                    failures += 1
+                    if failures >= 3 || (error as? SyncError) == .limited {
+                        link = nil
+                        report(error)
+                        return
+                    }
+                }
+                try? await Task.sleep(for: .seconds(4))
+            }
+            if !Task.isCancelled {
+                link = nil
+                status = "二维码已过期，请重新生成"
+            }
+        }
+    }
+
+    func refresh() {
+        guard !busy else { return }
+        cancel()
+        busy = true
+        status = "正在同步…"
+        Task {
+            do { try await SyncSession.send(); status = "四环已更新" }
+            catch { report(error) }
+            busy = false
+        }
+    }
+
+    func stop() {
+        cancel()
+        do {
+            try SyncSession.stop()
+            connected = false
+            status = "已停止，重新连接将使用新的配对码"
+        } catch { report(error) }
+    }
+}
+
+private struct SetupView: View {
+    @StateObject private var setup = Setup()
+    @State private var confirmingStop = false
+    private let green = Color(red: 0.30, green: 0.90, blue: 0.51)
+
+    private func qr(_ link: String) -> NSImage {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(link.utf8)
+        filter.correctionLevel = "M"
+        let image = filter.outputImage!.transformed(by: CGAffineTransform(scaleX: 8, y: 8))
+        let pixels = CIContext().createCGImage(image, from: image.extent)!
+        return NSImage(cgImage: pixels, size: image.extent.size)
+    }
+
+    private func instruction(_ icon: String, _ title: String, _ detail: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: icon).foregroundStyle(green).font(.system(size: 17, weight: .medium))
+                .frame(width: 21, height: 21)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.system(size: 14, weight: .semibold))
+                Text(detail).font(.system(size: 12)).foregroundStyle(.secondary)
+                    .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder private var pairing: some View {
+        if let link = setup.link {
+            VStack(spacing: 9) {
+                Image(nsImage: qr(link)).interpolation(.none).resizable().frame(width: 176, height: 176)
+                    .padding(17).background(.white, in: RoundedRectangle(cornerRadius: 17))
+                HStack(spacing: 18) {
+                    Button("复制配对链接", action: setup.copyLink)
+                    Button("隐藏", action: setup.cancel)
+                }.buttonStyle(.link).font(.callout)
+            }
+        } else {
+            VStack(spacing: 14) {
+                if setup.busy { ProgressView().frame(height: 58) }
+                else {
+                    Image(systemName: setup.connected ? "checkmark.circle" : "qrcode.viewfinder")
+                        .font(.system(size: 48, weight: .light)).foregroundStyle(green).frame(height: 58)
+                }
+                Text(setup.connected ? "已开启自动同步" : "手机确认后开始同步")
+                    .font(.system(size: 14, weight: .semibold))
+                Button(setup.connected ? "显示配对码" : "生成配对码", action: setup.pair)
+                    .controlSize(.large).buttonStyle(.borderedProminent).tint(green)
+                    .foregroundStyle(.black).disabled(setup.busy)
+                if setup.connected {
+                    Button("立即同步", action: setup.refresh).buttonStyle(.link).disabled(setup.busy)
+                }
+            }
+            .frame(width: 210, height: 216)
+            .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 21))
+            .overlay(RoundedRectangle(cornerRadius: 21).stroke(.white.opacity(0.12)))
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 11) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 46, height: 46)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Quota Rings Go").font(.system(size: 23, weight: .bold, design: .rounded))
+                    Text("在 iPhone 上查看 Mac 的四个圆环").font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if setup.connected {
+                    Button("停止同步", role: .destructive) { confirmingStop = true }
+                        .disabled(setup.busy)
+                }
+            }
+            HStack(alignment: .center, spacing: 26) {
+                VStack(alignment: .leading, spacing: 15) {
+                    instruction("square.and.arrow.up", "把脚本发到 iPhone", "存入手机「iCloud 云盘 → Scriptable」，确认脚本列表里有 QuotaRingsGo。")
+                    HStack(spacing: 14) {
+                        Button("隔空投送", action: setup.airDrop)
+                        Button("显示脚本", action: setup.showFile).buttonStyle(.link)
+                    }.padding(.leading, 33)
+                    instruction("qrcode.viewfinder", "用 iPhone 相机扫码", "打开 Scriptable 链接，点「连接」。只用自己的手机扫描配对码。")
+                    instruction("rectangle.stack", "添加主屏幕小组件", "添加中号 Scriptable，编辑小组件并选择 QuotaRingsGo。")
+                }.frame(width: 265, alignment: .leading)
+                pairing.frame(width: 210, height: 244)
+            }
+            Divider()
+            HStack(spacing: 7) {
+                Image(systemName: setup.failed ? "exclamationmark.circle" : "lock.fill")
+                    .foregroundStyle(setup.failed ? Color.orange : green)
+                Text(setup.status.isEmpty ? "手机接收脚本后，点「生成配对码」。" : setup.status)
+                    .font(.system(size: 13, weight: .medium))
+            }
+            Text("Mac 在线时每 10 分钟发送一次加密读数。ntfy.sh 可见网络地址、时间和随机频道名。iPhone 的刷新时间由系统安排。")
+                .foregroundStyle(.secondary).font(.system(size: 12)).lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 27).padding(.top, 32).padding(.bottom, 22)
+        .frame(width: 560)
+        .tint(green)
+        .background {
+            ZStack {
+                Frost()
+                LinearGradient(colors: [Color(red: 0.14, green: 0.17, blue: 0.18).opacity(0.84),
+                                        Color(red: 0.10, green: 0.11, blue: 0.12).opacity(0.9)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+            }.ignoresSafeArea()
+        }
+        .onAppear { setup.updateStatus() }
+        .onDisappear { setup.cancel() }
+        .onReceive(Timer.publish(every: 30, on: .main, in: .common).autoconnect()) { _ in setup.updateStatus() }
+        .alert("停止本机同步？", isPresented: $confirmingStop) {
+            Button("停止同步", role: .destructive, action: setup.stop)
+            Button("取消", role: .cancel) {}
+        } message: { Text("手机会保留上次读数。重新开启时需要再次扫码。") }
+    }
+}

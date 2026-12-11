@@ -94,7 +94,7 @@ async function pairFolder() {
     store.pairing = code
     fm.writeString(cache, JSON.stringify(store))
     prompt.title = "配对码  " + code
-    prompt.message = "在「文件 → iCloud 云盘 → Scriptable」长按 QuotaRingsSync，点「共享 → 协作」。只邀请 Mac 的 Apple 账户，允许更改。Mac 接受后运行同步工具，选 3。"
+    prompt.message = "在「文件 → iCloud 云盘 → Scriptable」长按 QuotaRingsSync，点「共享」，在名称下的菜单选「共享链接」或「协作」。只邀请 Mac 的 Apple 账户，允许更改。Mac 接受后运行同步工具，选 3。"
     prompt.addAction("知道了")
     await prompt.presentAlert()
     return true
@@ -298,6 +298,11 @@ async function main() {
     }
   }
   fm.writeString(cache, JSON.stringify(cacheData))
+  const prompt = cacheData.pairing ? "等待 Mac 写入共享文件夹" : "请在 Mac 开启同步，或在 Scriptable 里设置网关"
+  await showWidget(shown, prompt, sharedOffline ? "共享未连接" : "")
+}
+
+async function showWidget(shown, placeholder, warning) {
   const widget = new ListWidget()
   const gradient = new LinearGradient()
   gradient.colors = [new Color("#77797C"), new Color("#5D6063"), new Color("#6A6D70")]
@@ -309,13 +314,13 @@ async function main() {
   image.applyFittingContentMode()
   image.centerAlignImage()
   const samples = shown.filter(r => r && r.time)
-  let message = cacheData.pairing ? "等待 Mac 写入共享文件夹" : "请在 Mac 开启同步，或在 Scriptable 里设置网关"
+  let message = placeholder
   if (samples.length) {
     const latest = new Date(Math.max(...samples.map(r => r.time)) * 1000)
     const time = [latest.getHours(), latest.getMinutes()].map(v => ("0" + v).slice(-2)).join(":")
     const stale = samples.some(r => r.offline || now() - r.time > 1200 || (r.reset && r.reset < now()))
     message = (stale ? "含上次读数  ·  " : "最近更新  ") + time
-    if (sharedOffline) message = "共享未连接  ·  " + time
+    if (warning) message = warning + "  ·  " + time
   }
   const caption = widget.addText(message)
   caption.centerAlignText()

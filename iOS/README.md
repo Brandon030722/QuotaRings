@@ -2,13 +2,25 @@
 
 从 App Store 安装 Scriptable，由它运行四环脚本。这个方式不需要 Xcode、开发者会员或定期重签。[下载 Scriptable](https://apps.apple.com/cn/app/scriptable/id1405459188) · [Scriptable 小组件指南](https://scriptable.app/docs/first-widget/)
 
-## 两个 iCloud 账户同步四环
+## 跨网络扫码同步
+
+使用独立的 **Quota Rings Go** 配对工具。两个设备可以登录不同的 Apple 账户，手机在蜂窝网络下也能更新。Mac 需要连接网络并运行 Quota Rings。
+
+1. 打开 Mac 的 **Quota Rings Go.app**，点「隔空投送」。在 iPhone 接收 `QuotaRingsGo.js` 并存入「文件 → iCloud 云盘 → Scriptable」。确认 Scriptable 中的名称为 **QuotaRingsGo**。也可点「显示脚本」，将文件内容复制到手机同名脚本。
+2. Mac 点「生成配对码」。五分钟内用手机相机扫码，打开 Scriptable，点「连接」。保持两个窗口开启，等待预览。相机无法打开时，Mac 可点「复制配对链接」，在手机运行脚本，选择「粘贴配对链接」。链接包含私密配对材料，请只传给自己的设备。
+3. 在手机主屏幕添加中号 Scriptable 小组件，长按编辑并选择 **QuotaRingsGo**。已经有中号组件时直接换脚本即可。
+
+Mac 收到手机确认后才启动加密同步。登录期间每 10 分钟向 ntfy.sh 发送一份用 ChaCha20-Poly1305 加密的四环快照。中转服务可见网络地址、时间、消息大小和随机频道名。配对密钥由 Mac 在用户专用目录中保存，iPhone 使用 Scriptable 钥匙串。密钥通过配对码交给手机，中转只收到一次性确认和密文。手机缓存最近一次验证通过的四个读数，更新频率由 iOS 调度。Mac 休眠、离线或桌面版停止采集时，手机可能显示旧数据。[中转限额](https://docs.ntfy.sh/publish/) · [iOS 刷新机制](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date/)
+
+关闭配对窗口后会继续同步。要停用，在 Mac 的 **Quota Rings Go** 点「停止同步」，在手机脚本中选「断开并清除手机读数」。再次配对会生成新的密钥。之前启用过下方的 iCloud 文件夹同步时，可单独运行原来的 **Sync-iPhone.command**，输入 **2** 停止旧任务。
+
+## 两个 iCloud 账户通过共享文件夹同步四环
 
 两台设备都要打开 iCloud 云盘，且能接受彼此的 iCloud 协作邀请。Mac 先运行 Quota Rings 1.3 或更高版本，等圆环有读数。
 
 1. **导入手机脚本**。在 iPhone 打开 Scriptable 并允许使用 iCloud。把解压后的 `QuotaRings.js` 通过「隔空投送」传到 iPhone，存入「文件 → iCloud 云盘 → Scriptable」。也可以在 Scriptable 新建脚本，粘贴文件内容，命名为 `QuotaRings`。
 2. **生成配对码**。在 Scriptable 里运行 **QuotaRings**，选择「跨账号同步四环」。记下六位码。之后可再次运行查看。
-3. **只共享专用文件夹**。在手机「文件 → iCloud 云盘 → Scriptable」中长按 **QuotaRingsSync**，点「共享」，选择「协作」和「仅受邀用户」「可更改」。只邀请 Mac 正在使用的 Apple 账户。共享文件夹里只应有配对标识和四环快照。请将脚本留在上一级 Scriptable 目录。[Apple 文件夹协作说明](https://support.apple.com/zh-cn/guide/iphone/iph17f9f92a6/ios)
+3. **只共享专用文件夹**。在手机「文件 → iCloud 云盘 → Scriptable」中长按 **QuotaRingsSync**，点「共享」，在标题下方的菜单选「共享链接」或「协作」，允许所选用户编辑。只邀请 Mac 正在使用的 Apple 账户。共享文件夹里只应有配对标识和四环快照。请将脚本留在上一级 Scriptable 目录。[Apple 文件夹协作说明](https://support.apple.com/zh-cn/guide/iphone/iph17f9f92a6/ios)
 4. **连接 Mac**。在 Mac 接受邀请，等访达中能看到并下载 `QuotaRingsSync/Pairing.txt`。完整解压安装包后，双击 **Sync-iPhone.command**，输入 **3**，回车，再输入配对码并选择收到的 **QuotaRingsSync** 文件夹。首次连接立即写入，之后每 5 分钟更新。
 5. **添加到主屏幕**。手机等共享文件夹里出现 `QuotaRings.json` 后，在 Scriptable 内运行「刷新并预览」。长按主屏幕空白处，添加中号 Scriptable 小组件，长按「编辑小组件」并选择 **QuotaRings**。曾设置过手机直查时，可在脚本菜单选择「取消直查，恢复 Mac 第四环」。
 
