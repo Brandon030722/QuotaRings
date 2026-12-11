@@ -1,15 +1,22 @@
 APP := .build/QuotaRings.app
 .DEFAULT_GOAL := build
-CORE := Sources/Quota.swift Sources/QuotaHistory.swift Sources/HistoryStore.swift Sources/Gateway.swift Sources/LocalActivity.swift Sources/Remote.swift Sources/ClaudeBridge.swift
+CORE := Sources/Quota.swift Sources/QuotaHistory.swift Sources/HistoryStore.swift Sources/Gateway.swift Sources/LocalActivity.swift Sources/Remote.swift Sources/ClaudeBridge.swift Sources/MacUpdate.swift
 SWIFT := xcrun swiftc -target $(shell uname -m)-apple-macos14.0
 RELAY := iOS/Remote/Transport.swift iOS/Remote/Session.swift
 DESKTOP := $(wildcard Sources/*.swift) $(RELAY) iOS/Remote/Setup.swift
 PHONE := .build/QuotaRingsGo.js iOS/Sync-iPhone.command iOS/Snapshot.js
 
-.PHONY: build check live run package phone
+.PHONY: build check live run package phone sign-update
 
 package: build phone
 	bash Tools/package-mac.sh
+
+.build/sign-update: Tools/SignUpdate.swift
+	mkdir -p .build
+	$(SWIFT) -parse-as-library -O $< -o $@
+
+sign-update: .build/sign-update
+	.build/sign-update .build/QuotaRings-macOS.zip
 
 build: $(APP)/Contents/MacOS/QuotaRings
 
@@ -37,9 +44,9 @@ $(APP)/Contents/MacOS/QuotaRings: $(DESKTOP) $(PHONE) .build/QuotaSender Info.pl
 	$(SWIFT) -parse-as-library -O $(DESKTOP) -o $@
 	codesign --force --sign - $(APP)
 
-.build/checks: $(CORE) Tests/Checks.swift Makefile
+.build/checks: $(CORE) Tests/Checks.swift Tests/UpdateChecks.swift Makefile
 	mkdir -p .build
-	$(SWIFT) -parse-as-library $(CORE) Tests/Checks.swift -o $@
+	$(SWIFT) -parse-as-library $(filter %.swift,$^) -o $@
 
 .build/relay-fixture: iOS/Remote/Transport.swift Tests/RelayFixture.swift Makefile
 	mkdir -p .build

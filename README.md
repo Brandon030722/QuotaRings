@@ -23,6 +23,14 @@
 
 两个安装包都按当前用户安装。Mac 包使用本地临时签名，未通过 Apple 公证。Windows 包未使用商业代码签名。首次打开时，系统可能要求确认发布者。请核对 Release 附带的 `SHA256SUMS.txt`。如 macOS 提示无法验证开发者，可在确认来源后使用「系统设置 → 隐私与安全性 → 仍要打开」。[Apple 首次打开说明](https://support.apple.com/zh-cn/102445)
 
+## Mac 检查更新
+
+带更新入口的 Mac 版可以右键桌面四环，或点击菜单栏圆环，选择 **「检查更新…」**。应用会查询这个仓库的最新正式版。发现更高版本后会自动下载安装包和签名，通过验证后覆盖安装并重启。检查和下载时可以取消。网络异常时可点「重试」。
+
+这个入口由用户手动触发。更新请求只访问 GitHub 和它的发布文件下载服务。历史、网关配置和手机配对保存在应用包外。更新期间如有独立的后台同步任务，会继续按原计划运行。
+
+首次公开的 1.5.0 安装包（构建 5）需要先手动安装一次带更新入口的版本。通过源码构建时，请使用一键安装器将应用装入当前用户的「应用程序」文件夹。
+
 ## 在 iPhone 上看四环
 
 Mac 版内置配对引导和手机脚本。右键桌面四环或点菜单栏圆环，选择 **「连接 iPhone…」**。两个设备可以使用不同的 Apple 账户，配对后手机可以通过蜂窝网络接收读数。
@@ -119,6 +127,10 @@ make run         # 本机构建并启动
 make phone       # .build/QuotaRingsGo.js 和 .build/QuotaRings-iOS.zip
 make package     # 生成 Mac 通用安装包和手机包，均在 .build 目录
 ```
+
+发布 Mac 更新时，使用持有发布密钥的 Mac 执行 `make package`，再执行 `make sign-update`。将 `QuotaRings-macOS.zip` 和同目录下的 `QuotaRings-macOS.zip.sig` 一同上传 GitHub Release，并在校验清单中列出两份文件。正式标签使用 `v主版本.次版本.修订号`，与安装器和应用的版本对应。更新器会核对 GitHub 上的 SHA-256、Ed25519 签名、应用标识和版本，缺少签名或验证失败会停止安装。
+
+签名工具从当前用户的 macOS 钥匙串读取发布密钥。独立维护分支的发布者可用 `make .build/sign-update` 编译工具，执行 `.build/sign-update --public-key` 创建或读取自己的签名密钥并输出公钥。首次打包前将公钥写入 `Info.plist` 的 `UpdatePublicKey`，并把 `Sources/MacUpdate.swift` 的仓库地址改为自己的仓库。已经安装的客户端仅信任内置公钥。
 
 已登录 Codex 和 Antigravity 时可运行 `make live` 查询本机客户端。Windows 需要 .NET SDK 和 .NET Framework 4.8 Developer Pack。在 PowerShell 中执行下列命令。
 

@@ -6,6 +6,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let inspector = DetailPanel()
     private let gatewayEditor = GatewayEditor()
     private let phoneSetup = PhoneSetup()
+    private let updates = UpdatePanel()
     let card = GlassCard(frame: NSRect(origin: .zero, size: GlassCard.base))
     private let defaults = UserDefaults.standard
     private let panel = NSPanel(contentRect: NSRect(origin: .zero, size: GlassCard.base),
@@ -93,6 +94,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.orderFrontRegardless()
         monitor.start()
         phoneSetup.showOnce(defaults: defaults)
+        if CommandLine.arguments.contains("--updated") { updates.show(updated: true) }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(refresh),
                                                           name: NSWorkspace.didWakeNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(constrain),
@@ -358,11 +360,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             add(display, "\(k)%", #selector(resize(_:)), object: k, checked: Int((scale * 100).rounded()) == k)
         }
         add(menu, panel.isVisible ? "隐藏小组件" : "显示小组件", #selector(toggleVisible))
+        menu.addItem(.separator())
+        add(menu, "检查更新…", #selector(checkForUpdates))
         add(menu, "退出 Quota Rings", #selector(quit)).keyEquivalent = "q"
     }
 
     @objc private func refresh() { monitor.refresh() }
     @objc private func connectPhone() { phoneSetup.show() }
+    @objc private func checkForUpdates() { updates.show() }
     @objc private func quit() { NSApp.terminate(nil) }
 
     @objc private func showHistory() {
