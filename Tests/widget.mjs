@@ -8,11 +8,38 @@ const time = Math.floor(Date.now() / 1000)
 const sample = ["codex", "gemini", "partner", "gateway"].map((icon, i) =>
   ({ icon, time, level: [.84, .96, .65, .73][i] }))
 let cloud = { version: 1, rings: sample }
+const shared = new Map()
+const sharedFolder = "fixture/QuotaRingsSync"
+let created = false
+const paths = {
+  documentsDirectory: () => "fixture",
+  joinPath: (folder, name) => folder + "/" + name,
+}
+const drive = {
+  ...paths,
+  fileExists(path) {
+    if (path === sharedFolder) return created
+    if (path === "fixture/QuotaRings.json") return !!cloud
+    return shared.has(path)
+  },
+  createDirectory(path) { assert.equal(path, sharedFolder); created = true },
+  listContents(path) {
+    assert.equal(path, sharedFolder)
+    return Array.from(shared.keys(), key => key.slice(path.length + 1))
+  },
+  async downloadFileFromiCloud(path) { assert.ok(this.fileExists(path)) },
+  readString(path) {
+    return path === "fixture/QuotaRings.json" ? JSON.stringify(cloud) : shared.get(path)
+  },
+  writeString(path, data) {
+    assert.equal(path, sharedFolder + "/Pairing.txt")
+    shared.set(path, data)
+  },
+}
 let cache, credential, response, widget
 let requests = 0
 const files = {
-  documentsDirectory: () => "fixture",
-  joinPath: (folder, name) => folder + "/" + name,
+  ...paths,
   readString: () => cache,
   writeString: (_, data) => { cache = data },
 }
@@ -40,6 +67,7 @@ class Context {
   getImage() { return this.texts }
 }
 class ListWidget {
+  async presentMedium() {}
   setPadding() {}
   addSpacer() {}
   addImage(labels) {
@@ -63,15 +91,22 @@ class Request {
     return response
   }
 }
-async function run() {
+async function run(action) {
   widget = undefined
   await vm.runInNewContext("(async () => {\n" + source + "\n})()", {
-    config: { runsInApp: false },
+    config: { runsInApp: !!action },
+    Alert: class {
+      options = []
+      addAction(title) { this.options.push(title) }
+      addCancelAction() {}
+      async presentSheet() {
+        assert.ok(this.options.includes(action))
+        return this.options.indexOf(action)
+      }
+      async presentAlert() { return 0 }
+    },
     Script: { setWidget(value) { widget = value }, complete() {} },
-    FileManager: { local: () => files, iCloud: () => ({
-      ...files, fileExists: () => !!cloud, downloadFileFromiCloud: async () => {},
-      readString: () => JSON.stringify(cloud),
-    }) },
+    FileManager: { local: () => files, iCloud: () => drive },
     Keychain: { contains: () => !!credential, get: () => JSON.stringify(credential) },
     Request, ListWidget, DrawContext: Context, Rect: Coordinates, Size: Coordinates, Point: Coordinates,
     Color: class {}, LinearGradient: class {},
@@ -109,3 +144,19 @@ cloud = { version: 1, rings: [
 ] }
 assert.deepEqual(await run(), ["¥9.60", "<1%", "待更新", ">99%"])
 console.log("Scriptable fixtures passed: four rings, offline cache, HTTPS gateway, units and reset.")
+assert.deepEqual(await run("跨账号同步四环"), [])
+const pairing = shared.get(sharedFolder + "/Pairing.txt")
+assert.match(pairing, /^\d{6}$/)
+assert.equal(JSON.parse(cache).pairing, pairing)
+assert.match(widget.caption, /等待 Mac/)
+shared.set(sharedFolder + "/QuotaRings.json", JSON.stringify({ version: 1, rings: sample }))
+assert.deepEqual(await run(), labels)
+assert.deepEqual(await run("查看跨账号配对"), labels)
+assert.equal(shared.get(sharedFolder + "/Pairing.txt"), pairing)
+shared.set(sharedFolder + "/Pairing.txt", pairing === "123456" ? "234567" : "123456")
+shared.set(sharedFolder + "/QuotaRings.json", JSON.stringify(cloud))
+assert.deepEqual(await run(), labels)
+assert.match(widget.caption, /共享未连接/)
+assert.deepEqual(await run("切回同一 iCloud 账户"), ["¥9.60", "<1%", "待更新", ">99%"])
+assert.equal(requests, 2)
+console.log("Cross-account mode passed: folder setup, pairing, isolated cache, mismatch and reset.")

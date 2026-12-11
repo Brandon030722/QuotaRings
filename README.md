@@ -27,9 +27,12 @@
 
 ## iPhone 主屏幕
 
-安装 App Store 的 Scriptable 后即可运行四环脚本，免去 Xcode 和定期重签。Mac 和手机使用同一 iCloud 云盘，在手机打开 Scriptable，随后在 Mac 解压 iPhone 包，双击 **Sync-iPhone.command** 并输入 **1**。在手机添加中号 Scriptable 小组件，编辑并选择 **QuotaRings**。[安装 Scriptable](https://apps.apple.com/cn/app/scriptable/id1405459188) · [完整设置与停用步骤](iOS/README.md)
+安装 App Store 的 Scriptable 后即可运行四环脚本，免去 Xcode 和定期重签。手机添加中号 Scriptable 小组件，编辑并选择 **QuotaRings**。[安装 Scriptable](https://apps.apple.com/cn/app/scriptable/id1405459188) · [完整设置与停用步骤](iOS/README.md)
 
-同步默认关闭。启用后，Mac 每 5 分钟向个人 iCloud 云盘导出四环图标类型、数值、币种和时间。窗口排序以保存的位置为准。第四环还可从手机直接查询兼容的 HTTPS 网关。脚本请求最早 15 分钟后刷新，具体时间由 iOS 安排，离线时显示上次读数。[Apple 刷新机制](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date/)
+- **两个 iCloud 账户**：将新版 `iOS/QuotaRings.js` 导入手机的 Scriptable，运行「跨账号同步四环」，只把专用文件夹共享给 Mac 的 Apple 账户。Mac 接受邀请后运行新版 `iOS/Sync-iPhone.command`，选 **3** 并输入配对码。此功能需使用含选项 3 的新版同步工具。
+- **同一 iCloud 账户**：在手机上打开 Scriptable，随后在 Mac 上双击 **Sync-iPhone.command** 并输入 **1**。
+
+同步默认关闭。启用后，Mac 每 5 分钟向选定的 iCloud 文件夹导出四环图标类型、数值、币种和时间。圆环排序以保存的位置为准。第四环还可从手机直接查询兼容的 HTTPS 网关。脚本请求最早 15 分钟后刷新，具体时间由 iOS 安排，离线时显示上次读数。[Apple 刷新机制](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date/)
 
 ## 从圆环到模型明细
 

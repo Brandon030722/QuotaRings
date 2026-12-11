@@ -3,6 +3,8 @@
 // Quota Rings — medium home-screen widget. Run in Scriptable for setup.
 const fm = FileManager.local()
 const cache = fm.joinPath(fm.documentsDirectory(), "QuotaRings-local.json")
+const sharedFolder = "QuotaRingsSync"
+const markerName = "Pairing.txt"
 const credentialKey = "quota-rings.direct.v1"
 const now = () => Math.floor(Date.now() / 1000)
 const white = new Color("#ffffff", 0.96)
@@ -16,9 +18,22 @@ function readCache() {
   return { rings: [{}, {}, {}, {}] }
 }
 
-async function desktop() {
+async function folderCode(cloud, folder) {
+  const marker = cloud.joinPath(folder, markerName)
+  await cloud.downloadFileFromiCloud(marker)
+  const code = cloud.readString(marker).trim()
+  if (!/^[0-9]{6}$/.test(code)) throw Error("Invalid pairing file")
+  return code
+}
+
+async function desktop(pairing) {
   const cloud = FileManager.iCloud()
-  const file = cloud.joinPath(cloud.documentsDirectory(), "QuotaRings.json")
+  let folder = cloud.documentsDirectory()
+  if (pairing) {
+    folder = cloud.joinPath(folder, sharedFolder)
+    if (await folderCode(cloud, folder) !== pairing) return null
+  }
+  const file = cloud.joinPath(folder, "QuotaRings.json")
   if (!cloud.fileExists(file)) return null
   await cloud.downloadFileFromiCloud(file)
   const snapshot = JSON.parse(cloud.readString(file))
@@ -56,22 +71,67 @@ async function fetchGateway(settings) {
   return { icon: "gateway", time: now(), level: Math.min(...remaining), reset }
 }
 
+async function pairFolder() {
+  const prompt = new Alert()
+  try {
+    const cloud = FileManager.iCloud()
+    const folder = cloud.joinPath(cloud.documentsDirectory(), sharedFolder)
+    if (!cloud.fileExists(folder)) cloud.createDirectory(folder, true)
+    const files = cloud.listContents(folder)
+    if (files.some(name => ![markerName, "QuotaRings.json", ".DS_Store"].includes(name)))
+      throw Error("Unrelated files")
+    let code
+    if (files.includes(markerName)) {
+      code = await folderCode(cloud, folder)
+    } else {
+      if (files.includes("QuotaRings.json")) throw Error("Unpaired data")
+      // This code checks that the two devices selected the same folder. iCloud controls access.
+      code = String(100000 + Math.floor(Math.random() * 900000))
+      cloud.writeString(cloud.joinPath(folder, markerName), code)
+    }
+    const store = readCache()
+    if (store.pairing !== code) store.rings = [{}, {}, {}, {}]
+    store.pairing = code
+    fm.writeString(cache, JSON.stringify(store))
+    prompt.title = "配对码  " + code
+    prompt.message = "在「文件 → iCloud 云盘 → Scriptable」长按 QuotaRingsSync，点「共享 → 协作」。只邀请 Mac 的 Apple 账户，允许更改。Mac 接受后运行同步工具，选 3。"
+    prompt.addAction("知道了")
+    await prompt.presentAlert()
+    return true
+  } catch (_) {
+    prompt.title = "无法准备共享文件夹"
+    prompt.message = "请打开 Scriptable 的 iCloud 云盘权限，检查 QuotaRingsSync 中是否有其他文件。可先将已有文件夹改名再重试。"
+    prompt.addAction("知道了")
+    await prompt.presentAlert()
+    return false
+  }
+}
+
 async function setup() {
+  const store = readCache()
   const menu = new Alert()
   menu.title = "Quota Rings"
-  menu.message = "中号小组件从 iCloud 读取 Mac 四环。也可以让第四环从手机直查网关。"
+  menu.message = store.pairing ? "跨账号同步 · 配对码 " + store.pairing : "从 Mac 同步四个圆环，或用手机直查网关。"
   menu.addAction("刷新并预览")
+  menu.addAction(store.pairing ? "查看跨账号配对" : "跨账号同步四环")
   menu.addAction("设置第四环直查")
+  if (store.pairing) menu.addAction("切回同一 iCloud 账户")
   if (Keychain.contains(credentialKey)) menu.addDestructiveAction("取消直查，恢复 Mac 第四环")
   menu.addCancelAction("取消")
   const selected = await menu.presentSheet()
-  if (selected === 2) {
+  if (selected === 1) return await pairFolder()
+  if (selected === 3 && store.pairing) {
+    delete store.pairing
+    store.rings = [{}, {}, {}, {}]
+    fm.writeString(cache, JSON.stringify(store))
+    return true
+  }
+  if (selected === (store.pairing ? 4 : 3)) {
     Keychain.remove(credentialKey)
-    const store = readCache()
     delete store.direct
     fm.writeString(cache, JSON.stringify(store))
   }
-  if (selected !== 1) return selected !== -1
+  if (selected !== 2) return selected !== -1
   const form = new Alert()
   form.title = "直查每日额度"
   form.message = "只访问指定 HTTPS 地址下的 /api/stats。凭据保存至 Scriptable 钥匙串。"
@@ -87,7 +147,6 @@ async function setup() {
   try {
     const result = await fetchGateway(settings)
     Keychain.set(credentialKey, JSON.stringify(settings))
-    const store = readCache()
     store.direct = result
     fm.writeString(cache, JSON.stringify(store))
   } catch (_) {
@@ -219,11 +278,15 @@ function render(rings) {
 async function main() {
   if (config.runsInApp && !(await setup())) return
   const cacheData = readCache()
+  let sharedOffline = !!cacheData.pairing
   try {
-    const rings = await desktop()
-    if (rings) cacheData.rings = rings
+    const rings = await desktop(cacheData.pairing)
+    if (rings) {
+      cacheData.rings = rings
+      sharedOffline = false
+    }
   } catch (_) { /* The last local snapshot remains available offline. */ }
-  const shown = cacheData.rings.slice()
+  const shown = cacheData.rings.map(ring => sharedOffline ? Object.assign({}, ring, { offline: true }) : ring)
   if (Keychain.contains(credentialKey)) {
     try {
       const settings = JSON.parse(Keychain.get(credentialKey))
@@ -246,12 +309,13 @@ async function main() {
   image.applyFittingContentMode()
   image.centerAlignImage()
   const samples = shown.filter(r => r && r.time)
-  let message = "请在 Mac 开启同步，或在 Scriptable 里设置网关"
+  let message = cacheData.pairing ? "等待 Mac 写入共享文件夹" : "请在 Mac 开启同步，或在 Scriptable 里设置网关"
   if (samples.length) {
     const latest = new Date(Math.max(...samples.map(r => r.time)) * 1000)
     const time = [latest.getHours(), latest.getMinutes()].map(v => ("0" + v).slice(-2)).join(":")
     const stale = samples.some(r => r.offline || now() - r.time > 1200 || (r.reset && r.reset < now()))
     message = (stale ? "含上次读数  ·  " : "最近更新  ") + time
+    if (sharedOffline) message = "共享未连接  ·  " + time
   }
   const caption = widget.addText(message)
   caption.centerAlignText()
