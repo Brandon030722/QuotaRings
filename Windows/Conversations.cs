@@ -38,8 +38,10 @@ namespace QuotaRings
             }
             return end > 0 ? title.Substring(0,end).TrimEnd() + "…" : null;
         }
-        public string Text(BubbleMode mode) => mode == BubbleMode.Title && Name != null ? "「" + Name + "」任务跑完" :
-            (ShortName(Model,32) ?? "当前模型") + " 任务跑完";
+        public string Subject(BubbleMode mode) => mode == BubbleMode.Title && Name != null ?
+            "「" + Name + "」" : (ShortName(Model,32) ?? "当前模型") + " ";
+        public const string Completed = "任务跑完";
+        public string Text(BubbleMode mode) => Subject(mode) + Completed;
     }
 
     sealed class CompletionFilter

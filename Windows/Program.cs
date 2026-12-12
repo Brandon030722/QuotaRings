@@ -160,6 +160,7 @@ namespace QuotaRings
             ValidateStartup();
             ValidateBubbleOutline();
             var app = new Application();
+            ValidateBubbleHeading();
             var widget = new Widget(true);
             widget.Show();
             for (int i = 1; i <= 13; i++)
@@ -181,6 +182,24 @@ namespace QuotaRings
             app.Shutdown();
             Directory.Delete(Storage.Folder, true);
             return 0;
+        }
+
+        static void ValidateBubbleHeading()
+        {
+            var item = new TurnDone("codex", "model-with-a-long-readable-name", "整理本周各平台全部额度和费用并生成报告", DateTimeOffset.Now, "title");
+            foreach (var mode in new[] { BubbleMode.Title, BubbleMode.Model })
+            foreach (double width in new[] { 137.0, 289.0 })
+            {
+                var line = Widget.BubbleHeading(item, mode, new FontFamily("Segoe UI, Microsoft YaHei UI"));
+                var suffix = (System.Windows.Controls.TextBlock)line.Children[0];
+                line.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                var required = suffix.DesiredSize.Width;
+                line.Measure(new Size(width, 55));
+                line.Arrange(new Rect(0, 0, width, 55));
+                if (suffix.Text != "任务跑完" || required <= 0 || suffix.ActualWidth + 0.01 < required ||
+                    suffix.TranslatePoint(new Point(suffix.ActualWidth,0), line).X > width + 0.01)
+                    throw new Exception("Bubble completion text is clipped");
+            }
         }
 
         static void ValidateBubbleOutline()

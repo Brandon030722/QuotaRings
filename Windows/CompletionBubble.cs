@@ -188,20 +188,35 @@ namespace QuotaRings
             return shape;
         }
 
+        // Reserve the completion text even if the machine's CJK fallback font is wider.
+        internal static DockPanel BubbleHeading(TurnDone item, BubbleMode mode, FontFamily font)
+        {
+            var heading = new DockPanel { HorizontalAlignment = HorizontalAlignment.Left };
+            var suffix = Label(TurnDone.Completed, 13, Brushes.White, true);
+            suffix.FontFamily = font;
+            suffix.TextTrimming = TextTrimming.None;
+            DockPanel.SetDock(suffix, Dock.Right);
+            heading.Children.Add(suffix);
+            var subject = Label(item.Subject(mode), 13, Brushes.White, true);
+            subject.FontFamily = font;
+            heading.Children.Add(subject);
+            return heading;
+        }
+
         void PositionBubble()
         {
             if (current == null || bubble == null || !IsLoaded) return;
             var area = WorkArea();
             var slot = Array.FindIndex(slots,p => p != null && (p.Icon() == current.Source || (!p.Local && Storage.Key(p) == current.Source)));
             var x = Left + (slot >= 0 ? Center(Array.IndexOf(order,slot)) : Width / 2);
-            string title = current.Text(Mode);
-            var line = Label(title,13,Brushes.White,true);
+            var line = BubbleHeading(current, Mode, bubble.FontFamily);
             string provider = slot >= 0 ? slots[slot].Name : current.Source.Length > 20 ? "自定义网关" : Profile.Builtin(current.Source).Name;
             var caption = Label(Mode == BubbleMode.Title && current.Name != null ?
                 TurnDone.ShortName(current.Model,32) ?? provider : provider,11,Muted);
+            caption.FontFamily = bubble.FontFamily;
             line.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
             caption.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
-            bubble.Width = Math.Min(350,Math.Max(198,Math.Ceiling(Math.Max(line.DesiredSize.Width,caption.DesiredSize.Width)) + 64));
+            bubble.Width = Math.Min(350,Math.Max(198,Math.Ceiling(Math.Max(line.DesiredSize.Width,caption.DesiredSize.Width)) + 69));
             bubble.Left = Math.Max(area.Left+6,Math.Min(x-bubble.Width/2,area.Right-bubble.Width-6));
             bool above = Top-bubble.Height-3 >= area.Top+6;
             if (inspector.IsVisible && inspector.Top < Top && Top+Height+bubble.Height+9 < area.Bottom) above = false;
