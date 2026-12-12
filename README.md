@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Brandon030722/QuotaRings/releases/tag/v1.6.1">1.6.1 更新说明</a>　·　
+  <a href="https://github.com/Brandon030722/QuotaRings/releases/tag/v1.6.2">1.6.2 更新说明</a>　·　
   <a href="Android/README.md">Android 图文教程</a>　·　
   <a href="iOS/README.md">iPhone 图文教程</a>　·　
   <a href="https://github.com/Brandon030722/QuotaRings/releases/latest/download/SHA256SUMS.txt">下载校验清单</a>
@@ -43,11 +43,19 @@
 
 在电脑上点开网关的某一天，查看每个模型消耗的 Token 和调用次数。历史记录保存在本机。两种手机小组件都能从 Mac 接收加密的四环读数，支持不同账号和跨网络查看。
 
-## 1.6.1 新功能
+## 1.6.2 新功能
+
+- **iPhone 四环**参考系统中号电池组件重新排版。日常只显示图标和读数，运行脚本可选三档壁纸磨砂和透光程度。
+- **点一下圆环刷新**。新版扫码脚本在支持交互的 Scriptable 中可直接获取 Mac 最近发送的读数。菜单分别显示组件运行、Mac 发送和手动刷新时间，方便[排查刷新延迟](iOS/README.md#只有手动刷新时才看到更新)。后台最早 5 分钟后刷新，实际时间由 iOS 决定。
+- **升级手机脚本**。用 [QuotaRingsGo.js](https://github.com/Brandon030722/QuotaRings/releases/download/v1.6.2/QuotaRingsGo.js) 覆盖手机上的同名文件即可保留配对。也可以先在 Mac 右键「检查更新…」，再用「连接手机… → iPhone → 隔空投送」发送新版。Mac 升级后仍需在 iPhone 保存脚本。
+
+Windows 和 Android 沿用 1.6.1 的安装包，已安装用户无需重复下载。
+
+## 桌面外观与同步
 
 - **Mac 外观**随桌面焦点切换。标准布局为 344 × 164 点，环内图标缩小 5%。右键「桌面显示」还能切到加宽或紧凑布局。
 - **Mac 和 Windows 开机自启动**默认关闭。需要时右键四环，勾选「开机自启动」，下次登录后就会自动打开。
-- **手机同步**改为 Mac 每 5 分钟检查一次，iPhone 和 Android 每 5 分钟请求刷新。读数未变时减少发送。手机系统和中转服务可能延后实际刷新。
+- **手机同步**由 Mac 每 5 分钟检查一次，读数未变时减少发送。iPhone 和 Android 请求 5 分钟的刷新间隔，手机系统和中转服务可能延后实际刷新。
 
 <details>
 <summary>对比 Mac 桌面聚焦和失焦时的外观</summary>
