@@ -51,11 +51,24 @@
 ## 更新、停用与隐私
 
 - **更新脚本**。在手机上用新版脚本覆盖同名的 QuotaRingsGo.js。已有的钥匙串配对和桌面组件可以继续使用。使用文件夹同步时，替换的是 QuotaRings.js。
-- **查看新读数**。Mac 每 5 分钟检查一次，读数变化时加密发送，相同读数通常每 10 分钟补发，中转余量不足时降频。手机请求最早 5 分钟后刷新，具体时间由 iOS 安排。想立刻检查时，在 Mac 引导中点「立即同步」，再在手机运行脚本，点「刷新并预览」。[Apple 小组件刷新机制](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date/)
+- **自动刷新**。Mac 每 5 分钟检查一次，读数变化时加密发送，相同读数通常每 10 分钟补发，中转余量不足时降频。手机提交的 5 分钟是最早可刷新的时间。Apple 对常用组件给出的典型范围约为每 15–60 分钟刷新一次，间隔会随使用情况变化。[Apple 小组件刷新机制](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date/) · [Scriptable 刷新时间](https://scriptable.app/docs/reference/listwidget/#refreshafterdate)
+- **直接刷新**。扫码版在 iOS 17 及以上、支持交互的 Scriptable 中可轻点四环，在主屏幕重新获取 Mac 已发送的读数。旧版会尝试打开脚本直接预览。点按不会强制唤醒 Mac。需要时先在 Mac「连接手机…」里点「立即同步」。[Scriptable 小组件交互](https://scriptable.app/docs/reference/widgetstack/#setactiontitle-options)
 - **离线和休眠**。手机保留最近一次验证通过的四个读数。Mac 休眠、退出桌面程序或网络故障时，旧读数会变暗或标为缓存。桌面临时调整的最近模型顺序仅在 Mac 生效，手机按保存的位置显示。
 - **停止同步**。右键 Mac 四环，选择「连接手机… → 停止同步」，再在手机运行脚本并选「断开并清除手机读数」。重新配对会生成新密钥。关闭窗口只会退出引导。曾用过 iCloud 文件夹同步的用户可运行原来的 `Sync-iPhone.command`，输入 **2** 单独停止旧任务。
 - **传输的内容**。手机确认后，Mac 的当前用户后台任务 `local.quota-rings.phone-relay` 发送用 ChaCha20-Poly1305 加密的四环快照。内容限于图标类型、剩余比例或余额及币种、读数时间、重置时间和发送时间。API 密钥、聊天、模型明细与历史数据库留在 Mac。配对密钥保存在 Mac 用户专用目录和手机的 Scriptable 钥匙串。
 - **中转服务**。ntfy.sh 接收一次性配对确认和加密快照，可见网络地址、时间、消息大小和随机频道名。服务的可用性和限额会影响更新。[服务限额](https://docs.ntfy.sh/publish/) · [缓存读取](https://docs.ntfy.sh/subscribe/api/)
+
+## 只有手动刷新时才看到更新
+
+请先更新 [Scriptable](https://apps.apple.com/cn/app/scriptable/id1405459188) 和扫码版脚本。在主屏幕长按组件，确认选中的是 `QuotaRingsGo`。下次出现延迟时，在 Scriptable 中运行脚本，先看菜单顶部的时间，再决定是否手动刷新。
+
+| 菜单记录 | 如何判断 |
+| --- | --- |
+| 组件运行 | 小组件最近一次自行请求数据的时间和结果。刚升级时没有旧记录。长时间没有变化，检查组件选中的脚本和低电量模式。 |
+| Mac 发送 | 手机已验证并保存的最近一份快照的发送时间。若组件反复运行成功，这个时间却很旧，检查 Mac 是否联网、休眠或暂停了同步。 |
+| 手动刷新 | 轻点四环或使用「刷新并预览」发起的最近一次请求。和组件运行记录分开保存。 |
+
+遇到短暂网络错误，后台会尝试重试一次。中转限流时保留缓存，等下一次调度。显示「未完成」表示上次运行没有留下完成记录。刷新记录只在手机本地保留最近的时间和状态，断开配对时清除。
 
 ## 常见问题
 

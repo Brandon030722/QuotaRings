@@ -9,6 +9,7 @@ const source = readFileSync(".build/QuotaRingsGo.js", "utf8")
 const channel = fixture.link.split(".")[0]
 let envelope = { message: fixture.message, event: "message", topic: "qrg_" + channel }
 let joined = false
+let downloads = 0, failures = [], duringRequest, failWrite = false
 class Request {
   constructor(url) { this.url = url }
   async loadJSON() {
@@ -23,6 +24,12 @@ class Request {
   async loadString() {
     assert.equal(this.url, "https://ntfy.sh/qrg_" + channel + "/json?poll=1&since=latest")
     assert.equal(this.onRedirect(), null)
+    assert.match(this.headers["Cache-Control"], /no-store/)
+    downloads++
+    if (duringRequest) { duringRequest(); duringRequest = null }
+    const failure = failures.shift()
+    if (failure === "network") throw Error("temporary")
+    if (failure) { this.response = {statusCode:failure}; return "" }
     this.response = { statusCode: 200 }
     return JSON.stringify(envelope) + "\n"
   }
@@ -49,16 +56,22 @@ envelope.topic = "qrg_" + channel
 
 // Exercise the actual URL launch, explicit consent, widget refresh and offline fallback.
 const vault = new Map()
-let answer = -1, cache, rendered
+const disk = new Map()
+const cacheName = "QuotaRingsGo-cache.json"
+const historyName = "QuotaRingsGo-refresh.json"
+const history = () => JSON.parse(disk.get(historyName))
+let answer = -1, rendered, nowMs = Date.now()
 const messages = []
-async function run(incoming, selections) {
+async function run(incoming, selections, mode = "widget") {
   rendered = undefined
-  const nowMs = Date.now()
+  const inApp = !!incoming || !!selections || mode === "link"
   // Keep Scriptable's transparent widget path and inspect what is handed to the bitmap renderer.
   const script = source.slice(0, entry) + "\nrender = (rings, caption) => ({rings,caption}); await remoteMain();"
   await vm.runInNewContext("(async () => {\n" + script + "\n})()", {
     Date: class extends Date { static now() { return nowMs } },
-    config: { runsInApp: !!incoming || !!selections }, args: { queryParameters: { link: incoming } },
+    config: { runsInApp: inApp, runsInWidget: !inApp },
+    args: { queryParameters: { link: incoming, refresh: mode === "link" ? "1" : undefined },
+      widgetAction: mode === "tap" ? {id:"refresh"} : null },
     Device: { systemVersion: () => "27.2" },
     Alert: class {
       options = []
@@ -75,7 +88,11 @@ async function run(incoming, selections) {
     },
     FileManager: { local: () => ({
       documentsDirectory() { return "" }, joinPath(_, filename) { return filename },
-      fileExists: () => false, readString: () => cache, writeString: (_, value) => { cache = value },
+      fileExists: path => disk.has(path), readString: path => disk.get(path), remove: path => disk.delete(path),
+      writeString(path, value) {
+        if (failWrite && path === cacheName) throw Error("read-only")
+        disk.set(path, value)
+      },
     }) },
     Keychain: { contains: name => vault.has(name), get: name => vault.get(name),
       set: (name, value) => vault.set(name, value), remove: name => vault.delete(name) },
@@ -86,6 +103,11 @@ async function run(incoming, selections) {
       backgroundStyle = "default"
       setPadding() {}
       addSpacer() {}
+      addStack() {
+        const controls = { addImage: data => this.addImage(data) }
+        if (mode !== "legacy") controls.setAction = (title, options) => { this.action = options.id }
+        return controls
+      }
       addImage({rings,caption}) {
         this.rings = rings
         this.caption = caption
@@ -93,35 +115,93 @@ async function run(incoming, selections) {
       }
       async presentMedium() {}
     },
-    Script: { setWidget(widget) { rendered = widget } },
+    Script: { setWidget(widget) { rendered = widget }, name: () => "QuotaRingsGo" },
   })
   if (rendered) assert.equal(rendered.refreshAfterDate.getTime() - nowMs, 300_000)
 }
 const incoming = fixture.link + "." + fixture.challenge
 joined = false
 await run(incoming)
-assert.ok(!joined && vault.size === 0 && !cache && !rendered)
+assert.ok(!joined && vault.size === 0 && !disk.size && !rendered)
 answer = 0
 await run(incoming)
-assert.ok(joined && vault.size === 1 && !cache.includes(fixture.link.split(".")[1]) && rendered)
+assert.ok(joined && vault.size === 1 && !disk.get(cacheName).includes(fixture.link.split(".")[1]) && rendered)
 await run()
 assert.equal(rendered.rings.length, 4)
 assert.equal(rendered.caption, "")
 assert.equal(rendered.backgroundStyle, "transparent")
-const previousCache = cache
+assert.equal(rendered.action, "refresh")
+assert.equal(history().widget.result, "ok")
+assert.equal(history().manual, undefined)
+const previousCache = disk.get(cacheName)
 await run(null, ["背景与磨砂", "恢复自动背景"])
-assert.match(messages[0], /最近更新/)
+assert.match(messages[0], /组件运行.*成功/)
+assert.match(messages[0], /Mac 发送/)
 assert.equal(vault.get("quota-rings.encrypted.v1"), fixture.link)
-assert.equal(cache, previousCache)
+assert.equal(disk.get(cacheName), previousCache)
 assert.equal(rendered.rings.length, 4)
+const lastAuto = history().widget.started
+nowMs += 60000
+const count = downloads
+await run(null, null, "tap")
+assert.equal(history().manual.result, "ok")
+await run()
+assert.equal(downloads, count + 1, "one download for an interactive action and its redraw")
+assert.equal(history().widget.started, lastAuto)
+nowMs += 300000
+failures = ["network"]
+await run(null,null,"legacy")
+assert.equal(downloads, count + 3)
+assert.equal(rendered.url, "scriptable:///run/QuotaRingsGo?refresh=1")
+assert.equal(history().widget.result,"ok")
+await run(null,null,"link")
+assert.equal(rendered.rings.length, 4)
+assert.equal(history().manual.result, "ok")
+nowMs += 300000
+const beforeLimit = downloads
+failures = [429]
+await run()
+assert.equal(downloads, beforeLimit + 1)
+assert.equal(history().widget.result, "limited")
+assert.match(rendered.caption, /^离线缓存/)
+failures = [429]
+await run(null,null,"tap")
+await run()
+assert.equal(downloads, beforeLimit + 2)
+assert.match(rendered.caption, /^离线缓存/)
+nowMs += 300000
+failWrite = true
+await run()
+assert.equal(history().widget.result, "storage")
+assert.ok(rendered.rings.every(r => !r.offline))
+failWrite = false
+const newer = JSON.parse(previousCache)
+newer.sent += 1
+newer.rings[0].level = .45
+duringRequest = () => disk.set(cacheName, JSON.stringify(newer))
+await run()
+assert.equal(rendered.rings[0].level, .45)
+assert.equal(history().widget.result,"older")
+assert.equal(JSON.parse(disk.get(cacheName)).sent,newer.sent)
+disk.set(cacheName,previousCache)
 envelope.message = "invalid"
 await run()
 assert.ok(rendered.rings.every(ring => ring.offline))
 assert.match(rendered.caption, /^离线缓存/)
+assert.equal(history().widget.result, "invalid")
+assert.ok(!disk.get(historyName).includes(channel) && !disk.get(historyName).includes(fixture.link.split(".")[1]))
+const lastCache = disk.get(cacheName)
+duringRequest = () => vault.clear()
+await run()
+assert.equal(rendered, undefined)
+assert.equal(disk.get(cacheName),lastCache)
+vault.set("quota-rings.encrypted.v1",fixture.link)
 await run(null, ["断开并清除手机读数"])
 assert.equal(vault.size, 0)
+assert.equal(disk.size, 0)
 assert.match(rendered.caption, /请扫描/)
 await run(null, ["背景与磨砂", "恢复自动背景"])
 assert.equal(vault.size, 0)
 assert.match(rendered.caption, /请扫描/)
 console.log(live ? "Live ntfy test" : "Offline interoperability", "passed: handshake, CryptoKit to widget, four demo rings, tamper rejection.")
+console.log("Refresh checks passed: action, legacy link, retry, limits, timing history, storage, concurrent refresh and disconnect.")

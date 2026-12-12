@@ -461,12 +461,23 @@ function applyGlass(widget) {
   widget.backgroundImage = glass
 }
 
-async function showWidget(shown, placeholder, warning) {
+async function showWidget(shown, placeholder, warning, tapToRefresh = false) {
   const widget = new ListWidget()
   applyGlass(widget)
   widget.setPadding(0, 5, 0, 5)
   widget.addSpacer()
-  const image = widget.addImage(render(shown, readingStatus(shown, placeholder, warning)))
+  let content = widget
+  if (tapToRefresh && config.runsInWidget) {
+    if (typeof widget.addStack === "function" && parseInt(Device.systemVersion(), 10) >= 17) {
+      content = widget.addStack()
+    }
+    if (typeof content.setAction === "function") {
+      content.setAction("刷新四环", { id: "refresh" })
+    } else {
+      widget.url = "scriptable:///run/" + encodeURIComponent(Script.name()) + "?refresh=1"
+    }
+  }
+  const image = content.addImage(render(shown, readingStatus(shown, placeholder, warning)))
   image.applyFittingContentMode()
   image.centerAlignImage()
   widget.addSpacer()
