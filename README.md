@@ -23,7 +23,14 @@
   <a href="https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-macOS.zip"><strong>下载 macOS 版</strong></a>　·　
   <a href="https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Windows.exe"><strong>下载 Windows 版</strong></a>　·　
   <a href="https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Android.apk"><strong>下载 Android APK</strong></a>　·　
-  <a href="iOS/README.md"><strong>安装 iPhone 小组件</strong></a>
+  <a href="https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-iOS.zip"><strong>下载 iPhone 脚本包</strong></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Brandon030722/QuotaRings/releases/tag/v1.6.1">1.6.1 更新说明</a>　·　
+  <a href="Android/README.md">Android 图文教程</a>　·　
+  <a href="iOS/README.md">iPhone 图文教程</a>　·　
+  <a href="https://github.com/Brandon030722/QuotaRings/releases/latest/download/SHA256SUMS.txt">下载校验清单</a>
 </p>
 
 | macOS | Windows |
@@ -32,22 +39,37 @@
 | **Android** | **iPhone** |
 | <img src="Android/images/widget.png" alt="Android 原生小组件" width="428"> | <img src="iOS/images/widget-preview.png" alt="iPhone Scriptable 小组件" width="428"> |
 
-四个预览使用相同的演示读数。Mac 和 Windows 展示桌面实际渲染，Android 由模拟器绘制原生小组件，iPhone 使用 Scriptable 绘制代码模拟。Mac 的标准尺寸为 344 × 164 点，也可以选择加宽或紧凑布局。背景模糊和透明效果取决于系统与桌面设置。
+四端预览使用相同的演示读数。Mac 和 Windows 展示桌面实际渲染，Android 由模拟器绘制原生小组件，iPhone 使用 Scriptable 绘制代码模拟。背景模糊和透明效果取决于系统与桌面设置。
 
 在电脑上点开网关的某一天，查看每个模型消耗的 Token 和调用次数。历史记录保存在本机。两种手机小组件都能从 Mac 接收加密的四环读数，支持不同账号和跨网络查看。
+
+## 1.6.1 新功能
+
+- **Mac 外观**随桌面焦点切换。标准布局为 344 × 164 点，环内图标缩小 5%。右键「桌面显示」还能切到加宽或紧凑布局。
+- **Mac 和 Windows 开机自启动**默认关闭。需要时右键四环，勾选「开机自启动」，下次登录后就会自动打开。
+- **手机同步**改为 Mac 每 5 分钟检查一次，iPhone 和 Android 每 5 分钟请求刷新。读数未变时减少发送。手机系统和中转服务可能延后实际刷新。
+
+<details>
+<summary>对比 Mac 桌面聚焦和失焦时的外观</summary>
+
+| 显示桌面 | 在其他窗口工作 |
+| :---: | :---: |
+| ![桌面聚焦时的彩色四环](docs/demo-rings.png) | ![桌面失焦时的柔白四环](docs/demo-dimmed.png) |
+
+</details>
 
 ## 安装和首次启动
 
 | 平台 | 如何安装 | 安装位置 |
 | --- | --- | --- |
-| macOS 14+ · Apple 芯片和 Intel | 解压 ZIP，双击 **Install Quota Rings.app**。安装器会关闭本用户目录中正在运行的旧版，替换后自动打开 | `~/Applications/QuotaRings.app` |
-| Windows 10/11 · .NET Framework 4.8 | 双击 **QuotaRings-Windows.exe**。安装后自动启动，并添加开始菜单快捷方式。更新前右键圆环退出旧版 | `%LOCALAPPDATA%\Programs\QuotaRings\QuotaRings.exe` |
+| macOS 14+ · Apple 芯片和 Intel | 解压 [Mac 安装包](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-macOS.zip)，双击 **Install Quota Rings.app**。安装器替换旧版后自动打开。已有 1.5.1 及以上版本可直接右键「检查更新…」 | `~/Applications/QuotaRings.app` |
+| Windows 10/11 · .NET Framework 4.8 | 右键退出正在运行的旧版，再双击 [QuotaRings-Windows.exe](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Windows.exe)。安装后自动启动，并添加开始菜单快捷方式 | `%LOCALAPPDATA%\Programs\QuotaRings\QuotaRings.exe` |
 | Android 9+ | 打开 [签名 APK](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Android.apk)，在应用内扫码连接 Mac | [应用与桌面小组件](Android/README.md) |
-| iPhone | 在 Scriptable 中运行 `QuotaRingsGo`，用相机扫码 | [中号主屏幕小组件](iOS/README.md) |
+| iPhone · Scriptable | 在 Mac 点「连接手机… → iPhone → 隔空投送」，或下载 [独立脚本](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRingsGo.js)。存入 Scriptable 后用手机相机扫码。升级时覆盖同名脚本即可保留配对 | [中号主屏幕小组件](iOS/README.md) |
 
 **只在 Mac 上使用**，首次出现「连接手机」时点左上角红色关闭键、按 Esc 或点「暂时跳过」。桌面四环会继续运行，下一次启动直接进入桌面。手机同步默认关闭。
 
-**开机自启动**默认关闭。Mac 和 Windows 都可以右键四环，勾选「开机自启动」，以后登录当前用户时会自动打开桌面四环。再点一次即可取消。Mac 也能从菜单栏圆环切换。如果系统要求批准，请在「系统设置 → 通用 → 登录项与扩展」中允许打开。桌面自启动与已配对的手机后台同步可以分别开关。
+在右键菜单取消勾选「开机自启动」即可关闭登录项。Mac 也能从菜单栏圆环切换。如果系统要求批准，请在「系统设置 → 通用 → 登录项与扩展」中允许打开。桌面自启动与已配对的手机后台同步可以分别开关。
 
 **连接额度来源**，先在对应的桌面客户端登录。打开 Codex 或 Antigravity 使用一次，等待本机上报读数。要接入 Claude Code、API 余额或自定义网关，右键圆环选择来源。点击有读数的环打开详情，长按查看重置倒计时。
 
@@ -57,7 +79,7 @@ Mac 和 Windows 都按当前用户安装。首次打开时，系统可能要求�
 
 从 Mac 1.5.1 起，右键桌面四环，或点击菜单栏圆环，选择 **「检查更新…」**。应用会查询这个仓库的最新正式版。发现更高版本后会自动下载安装包和签名，通过验证后覆盖安装并重启。检查和下载时可以取消。网络异常时可点「重试」。
 
-这个入口由用户手动触发。更新请求只访问 GitHub 和它的发布文件下载服务。历史、网关配置和手机配对保存在应用包外。更新期间如有独立的后台同步任务，会继续按原计划运行。
+如果当前版本与正式版相同，会显示「已是最新版本」，应用继续运行，无需重复安装。更新请求只访问 GitHub 和它的发布文件下载服务。历史、网关配置和手机配对保存在应用包外。更新期间如有独立的后台同步任务，会继续按原计划运行。
 
 **从旧版升级**。如果菜单里已有「检查更新…」，直接点击即可。公开的 1.5.0（构建 5）和更早版本请先[下载 Mac 安装包](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-macOS.zip)，解压并双击 **Install Quota Rings.app**。通过源码构建时，也请使用安装器将应用装入当前用户的「应用程序」文件夹。
 
@@ -121,7 +143,8 @@ Mac 版内置配对引导和手机脚本。右键桌面四环或点菜单栏圆�
 | Codex | 本地会话事件与账户查询 | 本机近期会话中的额度事件 |
 | Antigravity、Claude Code、CC Switch | 支持 | 支持 |
 | 长按倒计时、拖动换位、跟随最近模型 | 支持 | 支持 |
-| iPhone 扫码同步 | 主程序内置 | 暂未提供 |
+| 连接 iPhone 和 Android | 主程序内置 | 暂未提供 |
+| 桌面失焦时切换柔白色 | 支持 | 暂未提供 |
 
 **Mac** 在「桌面显示」里选择标准（344 × 164）、加宽（428 × 128）或紧凑（214 × 102），还可单独缩放。macOS 26 使用系统透明玻璃效果，早期系统使用磨砂材质。组件所在屏幕有普通窗口时，四环淡为柔白色，显示桌面后恢复彩色。应用根据可见窗口的位置、大小、层级和所属进程判断状态，无需录屏或辅助功能权限。
 
