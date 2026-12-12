@@ -50,7 +50,9 @@
 
 **对话跑完，圆环旁就有提醒。** 桌面端按已经确认的完成事件弹出气泡，长标题自动缩短。右键 →「任务完成气泡」，可预览、仅显示模型或关闭提醒。支持 Codex、Claude Code、Antigravity 和明确提供对话结束信息的网关。普通 API 请求成功不会单独触发。
 
-![任务完成提醒，使用演示标题](docs/demo-task.png)
+| Mac 任务完成提醒 | Windows 任务完成提醒 |
+| --- | --- |
+| ![Mac 模拟长标题](docs/demo-task.png) | ![Windows 模拟长标题](docs/windows-task.png) |
 
 [模型花费、价格来源与提醒设置](docs/desktop-usage.md)　·　[网页版演示](https://quota.youshu-archive.com/#features)
 

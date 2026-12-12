@@ -65,7 +65,10 @@ const readings = {
   claude:['Claude Code', '5 小时额度', '下次重置', '1 小时 32 分钟后', '每周剩余', '48%', '在桌面端右键选择「连接 Claude Code 状态栏…」，重新启动 Claude Code 并开始对话。'],
   gateway:['API 网关', '每日额度', '今日已用', '270,000 Token', '今日调用', '42 次', '在桌面端选择自定义网关，查看每个模型的 Token 用量和调用次数。']
 }
-all('[data-ring]').forEach(button => button.addEventListener('click', () => {
+const demoPrices = {
+  codex:'API 估算 $0.3250', gemini:'API 估算 $0.1420', claude:'API 估算 $0.2700'
+}
+all('.demo [data-ring]').forEach(button => button.addEventListener('click', () => {
   const key = button.dataset.ring
   const [name, period, first, value, second, count, intro] = readings[key]
   const summary = make('div', '', 'readout')
@@ -79,12 +82,16 @@ all('[data-ring]').forEach(button => button.addEventListener('click', () => {
   summary.append(dial, heading)
   const details = make('dl')
   details.append(make('dt', first),make('dd', value),make('dt', second),make('dd', count))
+  const cost = demoPrices[key] || '自定估算 ' + yuan(dayCost(week[6]))
+  details.append(make('dt','今日花费'), make('dd',cost))
   const note = make('p','仅作演示，网页不会读取你的账户。','demo-disclaimer')
-  const jump = make('a', key === 'gateway' ? '体验每日用量' : '查看下载选项', 'pill')
-  jump.href = key === 'gateway' ? '#features' : '#downloads'
+  const jump = make('a', key === 'gateway' ? '查看每日明细' : '试试任务提醒', 'pill')
+  jump.href = '#features'
   jump.addEventListener('click', () => {
     dialog.close()
-    if (key === 'gateway') showFeature(1)
+    showFeature(key === 'gateway' ? 1 : 2)
+    if (key === 'gateway') showDay(6)
+    else showTask(key)
   })
   openDetail(summary, details, make('p',intro), note, jump)
 }))
@@ -97,6 +104,7 @@ function showFeature(index) {
     document.getElementById(button.getAttribute('aria-controls')).hidden = index !== i
     slides[i].hidden = index !== i
   })
+  if (!taskSlide.hidden) positionBubble()
 }
 choices.forEach((button, i) => button.addEventListener('click', () => showFeature(i)))
 
@@ -106,16 +114,23 @@ const week = [
   [[53,8],[22,3],[38,5]], [[177,25],[88,12],[72,14]], [[92,18],[30,6],[12,2]], [[154,22],[80,14],[36,6]]
 ]
 const dayNames = ['周一','周二','周三','周四','周五','周六','周日']
-const modelNames = ['Model Nova','Model Atlas','Model Echo']
+const modelNames = ['Nova','Atlas','Echo']
+// Demo models have a flat CNY price per million tokens. Amounts are in thousands
+// of tokens, so keep the subtotal in thousandths of a yuan until formatting.
+const prices = [1,2,4]
+const dayCost = day => day.reduce((total, [amount], n) => total + amount * prices[n], 0)
+const yuan = milli => '¥' + (milli / 1000).toFixed(4)
 const sum = (day, field) => day.reduce((total, item) => total + item[field], 0)
 const tokens = value => (value * 1000).toLocaleString('en-US')
 function showDay(i) {
   const day = week[i]
   all('#days button').forEach((button, index) => button.setAttribute('aria-pressed',String(index === i)))
   const total = make('b',tokens(sum(day,0)) + ' Token · ' + sum(day,1) + ' 次')
+  total.append(make('span', yuan(dayCost(day))))
   const rows = day.map(([amount,count], n) => {
     const item = make('div','','model')
-    item.append(make('span',modelNames[n]), make('span',tokens(amount) + ' · ' + count + ' 次'))
+    item.append(make('span',modelNames[n]), make('span',tokens(amount) + ' · ' + count + ' 次'),
+      make('span',yuan(amount * prices[n])))
     return item
   })
   select('#models').replaceChildren(total,...rows)
@@ -128,3 +143,60 @@ week.forEach((day,i) => {
   select('#days').append(button)
 })
 showDay(6)
+
+const tasks = {
+  codex:['整理周报', 'gpt-5.4'],
+  gemini:['生成页面配色', 'Gemini'],
+  claude:['检查改动', 'Claude Code'],
+  gateway:['核对库存清单', 'Nova']
+}
+const taskSlide = select('.tasks')
+const taskStage = select('.task-stage')
+const taskBubble = select('.task-bubble')
+const privacy = select('.task-toggle')
+const rings = select('.demo .glass').cloneNode(true)
+rings.setAttribute('aria-label','选择模拟任务的来源')
+taskStage.append(rings)
+let activeTask = 'claude'
+let hideTitle = false
+const taskButtons = all('.task-stage button')
+for (const button of taskButtons) {
+  const key = button.dataset.ring
+  button.removeAttribute('aria-haspopup')
+  button.setAttribute('aria-label','预览' + readings[key][0] + '任务提醒')
+  button.addEventListener('click', () => showTask(key))
+}
+
+function positionBubble() {
+  const width = taskBubble.offsetWidth
+  if (!width) return
+  const button = taskButtons.find(b => b.dataset.ring === activeTask)
+  const center = button.offsetLeft + button.offsetWidth / 2
+  const left = Math.min(Math.max(0, center - width / 2), taskStage.clientWidth - width)
+  taskBubble.style.left = left + 'px'
+  // The point and the body share one outline. Keep the point on the chosen
+  // ring when the first or last bubble is clamped to the edge of the widget.
+  const x = Math.max(27, Math.min(181, (center - left) * 208 / width))
+  taskBubble.querySelector('path').setAttribute('d',
+    'M17 .5H191Q207.5 .5 207.5 17V38Q207.5 54.5 191 54.5H' + (x+10) +
+    'c-5 0-7 7-10 7s-5-7-10-7H17Q.5 54.5 .5 38V17Q.5 .5 17 .5Z')
+}
+function showTask(key) {
+  activeTask = key
+  const [title, model] = tasks[key]
+  taskBubble.querySelector('b').textContent = (hideTitle ? model + ' ' : '「' + title + '」') + '任务跑完'
+  taskBubble.querySelector('small').textContent = hideTitle ? readings[key][0] : model
+  for (const button of taskButtons) button.setAttribute('aria-pressed', String(button.dataset.ring === key))
+  positionBubble()
+  if (taskBubble.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    taskBubble.animate([{opacity:0, transform:'translateY(5px)'}, {opacity:1, transform:'none'}], {duration:220})
+  }
+}
+privacy.addEventListener('click', () => {
+  hideTitle = !hideTitle
+  privacy.setAttribute('aria-pressed', String(hideTitle))
+  showTask(activeTask)
+})
+showTask(activeTask)
+if (typeof ResizeObserver === 'function') new ResizeObserver(positionBubble).observe(taskStage)
+else window.addEventListener('resize', positionBubble)

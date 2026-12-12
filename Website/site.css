@@ -1,6 +1,7 @@
 *{box-sizing:border-box}
 :root{--ink:#1d1d1f;--gray:#616166;--soft:#f5f5f7;--blue:#0066cc;--nav:60px;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Helvetica Neue",Arial,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);font-size:17px;line-height:1.5;-webkit-font-smoothing:antialiased;scroll-behavior:smooth;scroll-padding-top:var(--nav)}
 body,h1,h2,h3,p,ol,dl,dd,button{margin:0}
+body{background:#fff}
 body:has(dialog[open]){overflow:hidden}
 button,a,summary{cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 button{border:0;font:inherit;color:inherit;background:transparent;padding:0}
@@ -92,8 +93,34 @@ h2{font-size:clamp(42px,4.45vw,64px);line-height:1.15;letter-spacing:-.05em;font
 #days button:before{content:"";display:block;border-radius:5px;background:#f7fffa50;width:55%;height:var(--height)}
 #days button:hover{background:#fff2}
 #days button[aria-pressed=true]:before{background:#3cde88}
-#models b{font-size:15px;color:#65efa4;display:block;padding-bottom:5px}
+#models{font-variant-numeric:tabular-nums}
+#models b{font-size:14px;color:#65efa4;display:flex;justify-content:space-between;padding-bottom:5px}
+.model span:first-child{flex:0 0 21%;font-weight:600;color:white}
+.model span:last-child{margin-left:auto;color:#fff;font-weight:500}
 .model{padding:6px 0 0;margin-top:6px;border-top:1px solid #fff2}
+.tasks{background-image:linear-gradient(170deg,#05152737 10%,transparent 48%,#081d38a6),url("/assets/alpenglow.webp");background-position:59% 48%}
+.task-preview{width:min(82%,372px);text-align:center}
+.task-stage{position:relative;container-type:inline-size;padding-top:73px}
+.task-bubble{position:absolute;z-index:1;top:0;width:min(100%,208px);height:62px;display:flex;align-items:center;gap:9px;padding:0 10px 7px 14px;text-align:left;filter:drop-shadow(0 6px 12px #18244246);pointer-events:none}
+.task-bubble>svg{position:absolute;inset:0;z-index:-1;width:100%;height:100%;fill:#18191aef;stroke:#ffffff69;stroke-width:.8}
+.task-bubble>span{flex:none;background:#68ef9e;color:#102a1b;display:grid;place-items:center;border-radius:50%;width:23px;height:23px;font-weight:700;font-size:14px}
+.task-bubble b,.task-bubble small{display:block;line-height:1.45;white-space:nowrap}
+.task-bubble b{font-size:13px;letter-spacing:-.02em;font-weight:600}
+.task-bubble small{font-size:11px;color:#fffb}
+.task-toggle{display:inline-flex;align-items:center;gap:7px;border-radius:28px;padding:9px 15px;margin-top:20px;background:#0716298a;color:#fff;font-size:13px;box-shadow:inset 0 0 0 1px #ffffff54}
+.task-toggle:before{content:"";display:block;width:27px;height:16px;border-radius:12px;background:radial-gradient(circle at 8px 50%,white 6px,transparent 6.6px),#ffffff52}
+.task-toggle[aria-pressed=true]:before{background:radial-gradient(circle at 19px 50%,white 6px,transparent 6.6px),#28ba60}
+.task-toggle:focus-visible{outline-color:#fff}
+@container (max-width:350px){
+  .task-preview{width:86%}
+  .task-toggle{margin-top:13px}
+  .task-bubble b{font-size:12px}
+  .model,#models b{font-size:12px}
+}
+@container (max-width:290px){
+  .usage-hd span,.model,#models b{font-size:11px}
+  .task-bubble b{font-size:11px}
+}
 .phone{background:linear-gradient(140deg,#473e58,#876383 50%,#e9b0a6);align-items:end;overflow:hidden;position:relative}
 .phone-frame{position:absolute;top:12%;width:min(70%,345px);height:650px;border:8px solid #111;border-radius:55px;background:url("/assets/alpenglow.webp") center/cover;box-shadow:0 0 0 2px #99969c,0 0 0 4px #302b33,0 13px 42px #2c142790;text-align:center;padding:0 6%}
 .phone-frame i{display:block;background:black;border-radius:60px;width:39%;height:24px;margin:11px auto 46px}
@@ -156,6 +183,9 @@ footer a{color:inherit}
   .stage{display:flex;flex-direction:column-reverse;align-items:stretch;gap:0;border-radius:28px}
   .selector{padding:0 7% 12px}
   .stage-visual{min-height:360px;border-radius:21px}
+  .usage{padding:18px 0 40px}
+  .usage-card{padding-block:16px}
+  #days{height:102px;margin:12px 0}
   .choice button{padding:24px 0;font-size:21px}
   .phone-frame{padding-inline:22px}
 }
@@ -209,6 +239,7 @@ footer a{color:inherit}
   .phone-frame{width:79%;border-radius:41px}
   .phone-frame i{margin-bottom:31px;height:20px}
   .stage-visual{min-height:300px}
+  .usage{padding:12px 0 25px}
   .source-card,.usage-card{width:91%;padding:10px 14px;border-radius:20px}
   .source{padding:16px 0}
   .source .dial{width:39px}
@@ -216,7 +247,8 @@ footer a{color:inherit}
   .source strong{font-size:17px}
   .source span:not(.dial),.model{font-size:12px}
   #days{height:94px;margin:9px 0}
-  #models b{font-size:13px}
+  #models b{font-size:clamp(11px,4cqw,13px)}
+  .model{font-size:clamp(11px,3.9cqw,12px)}
   .example{bottom:4px;right:14px;font-size:10px}
   .selector{padding-inline:6%}
   .devices .pill{font-size:13px;padding-inline:12px}

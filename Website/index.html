@@ -5,15 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f7fbff">
   <title>Quota Rings · AI 额度，一目了然</title>
-  <meta name="description" content="免费开源的 AI 额度小组件。在桌面和手机上查看 Codex、Antigravity、Claude Code 和 API 网关的剩余额度，按天回看模型用量。下载 macOS、Windows、Android 和 iPhone 版。">
+  <meta name="description" content="免费开源的 AI 额度小组件。在桌面和手机上查看 Codex、Antigravity、Claude Code 和 API 网关的剩余额度，按天回看模型用量和花费，任务完成时在桌面收到提醒。下载 macOS、Windows、Android 和 iPhone 版。">
   <meta property="og:title" content="Quota Rings · AI 额度，一目了然">
   <meta property="og:description" content="从桌面到手机，用四个圆环查看 AI 剩余额度。">
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/ring-32.png">
-  <link rel="icon" type="image/png" sizes="256x256" href="/assets/icon.png?v=1.6.3">
+  <link rel="icon" type="image/png" sizes="256x256" href="/assets/icon.png?v=1.6.5">
   <link rel="apple-touch-icon" sizes="180x180" href="/assets/ring-180.png">
   <link rel="preload" as="image" href="/assets/alpenglow.webp">
-  <link rel="stylesheet" href="/site.css">
-  <script defer src="/site.js"></script>
+  <link rel="stylesheet" href="/site.css?v=1.6.5">
+  <script defer src="/site.js?v=1.6.5"></script>
 </head>
 <body>
   <svg class="definitions" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -31,7 +31,7 @@
   </svg>
   <header>
     <nav class="wide" aria-label="主导航">
-      <a class="brand" href="#overview"><img src="/assets/icon.png?v=1.6.3" alt="" width="36" height="36">Quota Rings</a>
+      <a class="brand" href="#overview"><img src="/assets/icon.png?v=1.6.5" alt="" width="36" height="36">Quota Rings</a>
       <div id="links">
         <a href="#overview">概览</a><a href="#features">功能</a><a href="#help">常见问题</a>
         <a href="https://github.com/Brandon030722/QuotaRings" target="_blank" rel="noopener noreferrer">GitHub <svg class="line"><use href="#arrow"/></svg></a>
@@ -70,16 +70,20 @@
     </section>
     <section id="features" class="feature section">
       <div class="wide">
-        <h2>额度和用量，随手可查。</h2>
+        <h2>额度和花费，随手可查。</h2>
         <div class="stage">
           <div class="selector">
             <div class="choice">
-              <h3><button aria-controls="story-left" aria-expanded="true">还剩多少，抬眼就看。</button></h3>
-              <p id="story-left">把 Codex、Antigravity、Claude Code 和 API 网关放在一起。低额度时圆环变色，点开就能查看重置时间。</p>
+              <h3><button aria-controls="story-left" aria-expanded="false">还剩多少，抬眼就看。</button></h3>
+              <p id="story-left" hidden>把 Codex、Antigravity、Claude Code 和 API 网关放在一起。低额度时圆环变色，点开就能查看重置时间。</p>
             </div>
             <div class="choice">
-              <h3><button aria-controls="story-data" aria-expanded="false">每天的用量，按模型看。</button></h3>
-              <p id="story-data" hidden>点开网关记录中的一天，查看各模型消耗的 Token 和调用次数。历史记录保存在本机。</p>
+              <h3><button aria-controls="story-data" aria-expanded="true">每个模型，花了多少。</button></h3>
+              <p id="story-data">左键点圆环，打开「今日花费」。实扣和估算分开显示，还能自定义单价。试着点一天，看看每个模型的用量和花费。</p>
+            </div>
+            <div class="choice">
+              <h3><button aria-controls="story-task" aria-expanded="false">任务跑完，抬头就知道。</button></h3>
+              <p id="story-task" hidden>确认对话完成后，提醒会出现在对应的圆环上方。长标题自动缩短。右键可隐藏标题或关闭提醒。点圆环试试看。</p>
             </div>
             <div class="choice">
               <h3><button aria-controls="story-sync" aria-expanded="false">出门在外，手机接着看。</button></h3>
@@ -87,7 +91,7 @@
             </div>
           </div>
           <div class="stage-visual">
-            <div class="slide remaining">
+            <div class="slide remaining" hidden>
               <div class="source-card">
                 <div class="source">
                   <span class="dial"><svg class="amount" viewBox="0 0 100 100"><use href="#meter"/></svg><img class="mark openai" src="/assets/openai.svg" alt=""></span>
@@ -106,10 +110,21 @@
                 </div>
               </div>
             </div>
-            <div class="slide usage" hidden>
-              <div class="usage-card"><div class="usage-hd"><b>每日用量</b><span>API 网关</span></div>
+            <div class="slide usage">
+              <div class="usage-card"><div class="usage-hd"><b>模型花费</b><span>自定估算 · 人民币</span></div>
                 <div id="days" role="group" aria-label="选择示例日期"></div>
                 <div id="models" aria-live="polite"></div>
+              </div>
+            </div>
+            <div class="slide tasks" hidden>
+              <div class="task-preview">
+                <div class="task-stage">
+                  <div class="task-bubble" role="status" aria-atomic="true">
+                    <svg viewBox="0 0 208 62" preserveAspectRatio="none" aria-hidden="true"><path/></svg>
+                    <span aria-hidden="true">✓</span><div><b></b><small></small></div>
+                  </div>
+                </div>
+                <button class="task-toggle" aria-pressed="false">隐藏对话名</button>
               </div>
             </div>
             <div class="slide phone" hidden>
@@ -128,23 +143,23 @@
           <svg class="platform" viewBox="0 0 64 52"><rect x="7" y="5" width="50" height="34" rx="3"/><path d="M7 33h50M26 39l-1 7h14l-1-7M21 46h22"/></svg>
           <h3>macOS</h3>
           <p>macOS 14 或更高版本<br>Apple 芯片与 Intel</p>
-          <a class="pill" href="/downloads/v1.6.3/QuotaRings-macOS.zip" download>下载 Mac 版</a>
-          <span>v1.6.3 · ZIP · 2.07 MB</span>
+          <a class="pill" href="/downloads/v1.6.5/QuotaRings-macOS.zip" download>下载 Mac 版</a>
+          <span>v1.6.5 · ZIP · 2.50 MB</span>
           <button class="link" data-guide="mac" aria-haspopup="dialog">安装说明<svg class="line"><use href="#chev"/></svg></button>
         </article>
         <article id="windows">
           <svg class="platform" viewBox="0 0 64 52"><path fill="currentColor" stroke="none" d="M12 6h19v19H12zm21 0h19v19H33zM12 27h19v19H12zm21 0h19v19H33z"/></svg>
           <h3>Windows</h3>
           <p>Windows 10 或 11<br>.NET Framework 4.8</p>
-          <a class="pill" href="/downloads/v1.6.3/QuotaRings-Windows.exe" download>下载 Windows 版</a>
-          <span>v1.6.3 · EXE · 134 KB</span>
+          <a class="pill" href="/downloads/v1.6.5/QuotaRings-Windows.exe" download>下载 Windows 版</a>
+          <span>v1.6.5.1 · EXE · 183 KB</span>
           <button class="link" data-guide="windows" aria-haspopup="dialog">安装说明<svg class="line"><use href="#chev"/></svg></button>
         </article>
         <article id="iphone">
           <svg class="platform" viewBox="0 0 64 52"><rect x="20" y="3" width="24" height="46" rx="5"/><path d="M30 7h4M29 45h6"/></svg>
           <h3>iPhone</h3>
           <p>需要 Scriptable<br>扫码连接 Mac</p>
-          <a class="pill" href="/downloads/v1.6.3/QuotaRingsGo.js" download>下载 iPhone 脚本</a>
+          <a class="pill" href="/downloads/v1.6.5/QuotaRingsGo.js" download>下载 iPhone 脚本</a>
           <span>v1.6.2 · JS · 47 KB</span>
           <button class="link" data-guide="iphone" aria-haspopup="dialog">安装说明<svg class="line"><use href="#chev"/></svg></button>
         </article>
@@ -152,15 +167,15 @@
           <svg class="platform" viewBox="0 0 64 52"><path d="m14 8 7 12M50 8l-7 12"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 40a27 25 0 0 1 54 0ZM19 31a2.4 2.4 0 1 0 4.8 0 2.4 2.4 0 1 0-4.8 0M40.2 31a2.4 2.4 0 1 0 4.8 0 2.4 2.4 0 1 0-4.8 0"/></svg>
           <h3>Android</h3>
           <p>Android 9 或更高版本<br>扫码连接 Mac</p>
-          <a class="pill" href="/downloads/v1.6.3/QuotaRings-Android.apk" download>下载 Android 版</a>
+          <a class="pill" href="/downloads/v1.6.5/QuotaRings-Android.apk" download>下载 Android 版</a>
           <span>v1.6.3 · APK · 265 KB</span>
           <button class="link" data-guide="android" aria-haspopup="dialog">安装说明<svg class="line"><use href="#chev"/></svg></button>
         </article>
       </div>
       <div class="extras">
-        <a href="/downloads/v1.6.3/QuotaRings-iOS.zip" download>iPhone 完整脚本包</a>
-        <a href="/downloads/v1.6.3/SHA256SUMS.txt" download>SHA-256 校验清单</a>
-        <a href="/downloads/v1.6.3/QuotaRings-macOS.zip.sig" download>Mac 更新签名</a>
+        <a href="/downloads/v1.6.5/QuotaRings-iOS.zip" download>iPhone 完整脚本包</a>
+        <a href="/downloads/v1.6.5/SHA256SUMS.txt" download>SHA-256 校验清单</a>
+        <a href="/downloads/v1.6.5/QuotaRings-macOS.zip.sig" download>Mac 更新签名</a>
       </div>
     </section>
     <section class="section questions" id="help">
@@ -168,10 +183,12 @@
         <h2>常见问题。</h2>
         <div class="answers">
           <details><summary>支持哪些 AI 服务？</summary><p>桌面端支持 Codex、Antigravity、Claude Code、DeepSeek、OpenRouter，以及兼容的自定义 API 网关。不同服务提供的数据不同，有的显示订阅额度和重置时间，有的只显示账户余额。可以右键圆环更换来源。</p></details>
+          <details><summary>估算金额会从账户扣除吗？</summary><p>估算只用于比较用量。桌面端优先显示来源明确返回的实扣，网关折算和估算会单独标注。缺少用量或单价时不会用余额、额度百分比猜测费用。点「今日花费」可查看今天、近 7 天或近 30 天的明细。<a href="https://github.com/Brandon030722/QuotaRings/blob/v1.6.5/docs/desktop-usage.md">查看计价说明</a></p></details>
+          <details><summary>哪些任务会弹出提醒？</summary><p>Mac 和 Windows 会识别 Codex、Claude Code、Antigravity 和兼容网关发出的完成信号。单次请求成功、额度变化或取消任务时不会提醒。右键打开「任务完成气泡」，可以预览、仅显示模型或关闭。对话名留在本机。</p></details>
           <details><summary>手机必须和 Mac 使用同一个账号吗？</summary><p>扫码配对无需同一个 Apple 账户。打开 Mac 的「连接手机…」，选择 iPhone 或 Android，生成配对码，再用手机扫码。Windows 版目前只提供桌面功能。</p></details>
           <details><summary>手机为什么没有每五分钟准时更新？</summary><p>已配对的 Mac 每五分钟检查一次，读数变化时加密发送。手机请求五分钟后刷新，实际时间由系统安排。需要立即查看时，在 Mac 点「立即同步」，再轻点手机圆环。iPhone 可在脚本里对比「组件运行」和「Mac 发送」时间。</p></details>
           <details><summary>哪些数据会离开电脑？</summary><p>桌面端会联系你选定的服务查询额度。手机同步默认关闭。开启扫码同步后，四环读数在 Mac 加密，经 ntfy.sh 中转到手机。中转可见连接地址、时间、消息大小和随机频道名。聊天、网关密钥和历史数据库不随四环发送。请保管好自己的配对码。</p></details>
-          <details><summary>如何核对安装包和更新版本？</summary><p>Mac、Windows 和 Android 已更新到 1.6.3。iPhone 脚本和完整包沿用 1.6.2，已安装该版本的用户无需重复下载。可将下载文件的 SHA-256 与<a href="https://github.com/Brandon030722/QuotaRings/releases/tag/v1.6.3" target="_blank" rel="noopener noreferrer"> GitHub 正式发布页</a>对照。Mac 应用内「检查更新…」会在安装前自动核对 SHA-256 和 Ed25519 签名。也可以在本站直接下载安装包。</p></details>
+          <details><summary>如何核对安装包和更新版本？</summary><p>本次更新 Mac 1.6.5 和 Windows 1.6.5.1。Android 沿用 1.6.3，iPhone 脚本和完整包沿用 1.6.2，手机无需重新配对。可将下载文件的 SHA-256 与<a href="https://github.com/Brandon030722/QuotaRings/releases/tag/v1.6.5" target="_blank" rel="noopener noreferrer"> GitHub 正式发布页</a>对照。Mac 应用内「检查更新…」会在安装前自动核对 SHA-256 和 Ed25519 签名。也可以在本站直接下载安装包。</p></details>
         </div>
       </div>
     </section>
@@ -199,7 +216,7 @@
     <h2 id="modal-title">把四环放到 iPhone</h2>
     <ol><li>安装并打开 <a href="https://apps.apple.com/cn/app/scriptable/id1405459188" target="_blank" rel="noopener noreferrer">Scriptable</a>。把下载的 <b>QuotaRingsGo.js</b> 存入「文件 → iCloud 云盘 → Scriptable」。</li><li>在 Mac 打开「连接手机… → iPhone」，生成配对码。用 iPhone 相机扫码，确认连接。已配对时覆盖同名脚本即可。</li><li>长按主屏幕添加中号 Scriptable 小组件，再长按它选「编辑小组件」。</li></ol>
     <dl><dt>Script</dt><dd>QuotaRingsGo</dd><dt>When Interacting</dt><dd>Run Script</dd><dt>Parameter</dt><dd>留空</dd></dl>
-    <p>有多份脚本时，选菜单中带有「组件运行」和「Mac 发送」的那份。<a href="/downloads/v1.6.3/QuotaRings-iOS.zip" download>下载完整图文教程和脚本包</a></p>
+    <p>有多份脚本时，选菜单中带有「组件运行」和「Mac 发送」的那份。<a href="/downloads/v1.6.5/QuotaRings-iOS.zip" download>下载完整图文教程和脚本包</a></p>
   </template>
   <template id="guide-android">
     <h2 id="modal-title">把四环放到 Android</h2>
