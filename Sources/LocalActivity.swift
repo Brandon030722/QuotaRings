@@ -1,8 +1,8 @@
 import Foundation
 import SQLite3
 
-// Only request model IDs, timestamps and log locations. Never SELECT conversation bodies.
-private func rows(_ url: URL, _ sql: String) -> [[String]] {
+// Read-only queries for usage metadata and, when enabled, short conversation names. No message bodies.
+func rows(_ url: URL, _ sql: String) -> [[String]] {
     var db: OpaquePointer?
     defer { sqlite3_close(db) }
     guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK else { return [] }

@@ -198,10 +198,16 @@ struct ModelDayView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("当日合计").foregroundStyle(.secondary)
+                Text(day.loggedOnly ? "已记录" : "当日合计").foregroundStyle(.secondary)
                 Spacer()
                 Text("\(day.tokens.formatted()) Token").foregroundStyle(accent).fontWeight(.semibold)
                 if let count = day.requests { Text("· \(count.formatted()) 次") }
+            }
+            if let price = day.reported {
+                Text("当日花费 · " + price.text).fontWeight(.medium)
+            } else if !detail.rows.isEmpty {
+                Text(detail.spend.label(detail.requests, partial: day.loggedOnly || day.tokens != detail.tokens || day.requests.map { $0 != detail.requests } == true, compact: true))
+                    .fontWeight(.medium).lineLimit(1).minimumScaleFactor(0.75)
             }
             if detail.rows.isEmpty {
                 Spacer()
@@ -224,6 +230,7 @@ struct ModelDayView: View {
                                     Text(row.tokens.formatted()).frame(width: 95, alignment: .trailing)
                                     Text("\(row.requests.formatted()) 次").frame(width: 56, alignment: .trailing)
                                 }
+                                Text(row.spend.label(row.requests)).font(.caption).foregroundStyle(.secondary)
                                 GeometryReader { area in
                                     Capsule().fill(.white.opacity(0.09))
                                     Capsule().fill(accent.opacity(0.85))
@@ -234,10 +241,10 @@ struct ModelDayView: View {
                     }.padding(.bottom, 3)
                 }
                 Text(detail.status(for: day)).font(.caption)
-                    .foregroundStyle(detail.local || day.requests != detail.requests || day.tokens != detail.tokens
+                    .foregroundStyle(day.loggedOnly || detail.local || day.requests != detail.requests || day.tokens != detail.tokens
                                      ? Color.orange : accent)
             }
         }
-        .font(.system(size: 12)).monospacedDigit().frame(height: 154)
+        .font(.system(size: 12)).monospacedDigit().frame(height: 204)
     }
 }

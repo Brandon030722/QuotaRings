@@ -34,14 +34,16 @@ namespace QuotaRings
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         static extern int sqlite3_finalize(IntPtr stmt);
 
-        static IEnumerable<string[]> Query(string sql, params string[] args)
+        static IEnumerable<string[]> Query(string sql, params string[] args) => QueryFile(FileName, sql, args);
+
+        internal static IEnumerable<string[]> QueryFile(string file, string sql, params string[] args)
         {
-            if (!File.Exists(FileName)) yield break;
+            if (!File.Exists(file)) yield break;
             var db = IntPtr.Zero;
             var stmt = IntPtr.Zero;
             try
             {
-                if (sqlite3_open_v2(Encoding.UTF8.GetBytes(FileName + "\0"), out db, 1, IntPtr.Zero) != 0) yield break;
+                if (sqlite3_open_v2(Encoding.UTF8.GetBytes(file + "\0"), out db, 1, IntPtr.Zero) != 0) yield break;
                 if (sqlite3_prepare16_v2(db, sql, -1, out stmt, IntPtr.Zero) != 0) yield break;
                 for (int i = 0; i < args.Length; i++)
                     if (sqlite3_bind_text16(stmt, i + 1, args[i], -1, new IntPtr(-1)) != 0) yield break;
@@ -125,7 +127,10 @@ namespace QuotaRings
             if (missing.Count == 0) return;
             var first = DateTime.ParseExact(missing.Min(), "yyyy-MM-dd", CultureInfo.InvariantCulture);
             var after = new DateTimeOffset(first, TimeSpan.FromHours(14)).ToUnixTimeSeconds();
-            var sql = @"SELECT request_id, created_at, model, input_tokens + output_tokens FROM proxy_request_logs
+            var columns = new HashSet<string>(Query("PRAGMA table_info(proxy_request_logs)").Select(r => r[1]));
+            var extra = String.Join(",",new[] { "cache_read_tokens","cache_creation_tokens","input_token_semantics","total_cost_usd" }
+                .Select(c => columns.Contains(c) ? c : "0"));
+            var sql = "SELECT request_id,created_at,model,input_tokens+output_tokens,input_tokens,output_tokens," + extra + @" FROM proxy_request_logs
                 WHERE provider_id=? AND app_type='codex' AND data_source='proxy' AND created_at>=CAST(? AS INTEGER)
                 AND status_code BETWEEN 200 AND 299 AND input_tokens>=0 AND output_tokens>=0";
             foreach (var row in Query(sql, profile.SwitchId, after.ToString(CultureInfo.InvariantCulture)))
@@ -139,7 +144,12 @@ namespace QuotaRings
                 if (!missing.Contains(date)) continue;
                 var day = data.Days[date];
                 day.Local = true;
-                day.Calls[Storage.Hash(row[0])] = new UsageCall { Model = row[2], Tokens = tokens };
+                var part = TokenParts.Read(new Map { ["input_tokens"]=row[4], ["output_tokens"]=row[5],
+                    ["cached_tokens"]=row[6], ["cache_creation_tokens"]=row[7] },row[8] != "2");
+                var cost = Sources.Number(row[9]);
+                var quote = cost > 0 && cost < 1e12 ? new Money { Currency="USD", Origin=Money.Proxy, Value=cost.Value } : null;
+                day.Calls[Storage.Hash(row[0])] = new UsageCall { Model = row[2], Tokens = part?.Total() ?? tokens,
+                    Bill = new UsageBill { Parts=part, Reported=quote, At=stamp } };
             }
         }
     }

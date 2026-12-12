@@ -17,6 +17,8 @@ jobs:
           persist-credentials: false
       - name: Compile WPF desktop and installer
         run: ./Windows/build.ps1
+      - name: Test model costs and completed turns in an isolated profile
+        run: python Tests/windows-business.py
       - name: Check Scriptable widget with offline fixtures
         run: node Tests/widget.mjs
       - name: Verify model attribution, persistence, encryption and rendering
@@ -72,4 +74,6 @@ jobs:
             .build/Windows-daily.png
             .build/Windows-day.png
             .build/Windows-trend.png
+            .build/Windows-costs.png
+            .build/Windows-bubble.png
           if-no-files-found: error

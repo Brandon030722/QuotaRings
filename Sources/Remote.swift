@@ -71,15 +71,20 @@ private struct Hub {
 actor Antigravity {
     private var modelLabels: [String: String] = [:]
     private var lastConfig = Date.distantPast
-    private var lastSteps = ""
+    private var lastSteps: [String: (marker: String, count: Int)] = [:]
+    private var pending = ConversationChanges()
+    func drain() -> ConversationChanges {
+        defer { pending = ConversationChanges() }
+        return pending
+    }
     private var recent: Activity?
     private var previousPort: Int?
 
-    func load() async throws -> ([Reading], Activity?) {
+    func load(showNames: Bool = false) async throws -> ([Reading], Activity?) {
         let hub = try Hub.discover()
         if previousPort != hub.port {
             previousPort = hub.port
-            lastSteps = ""
+            lastSteps = [:]
             recent = nil
             modelLabels = [:]
         }
@@ -99,29 +104,37 @@ actor Antigravity {
             }
         }
         let readings = try Decode.google(body, models: modelLabels)
-        if let model = try? await activity(hub) { recent = model }
+        try? await activity(hub, showNames: showNames)
         return (readings, recent)
     }
 
-    private func activity(_ hub: Hub) async throws -> Activity? {
+    private func activity(_ hub: Hub, showNames: Bool) async throws {
         let response = try await hub.call("GetAllCascadeTrajectories")
-        guard let summaries = response["trajectorySummaries"] as? [String: Object],
-              let (id, value) = summaries.max(by: {
-                  ($0.value["lastUserInputTime"] as? String ?? "") < ($1.value["lastUserInputTime"] as? String ?? "")
-              }), let count = value["stepCount"] as? Int, count > 0 else { return nil }
-        let marker = "\(id)/\(count)"
-        if marker == lastSteps { return recent }
-        // Only request the tail of the most recently used session. Retain just the model and timestamp.
-        let tail = try await hub.call("GetCascadeTrajectorySteps", ["cascadeId": id, "stepOffset": max(0, count - 5)])
-        for step in (tail["steps"] as? [Object] ?? []).reversed() {
-            guard let meta = step["metadata"] as? Object,
-                  let key = meta["generatorModel"] as? String ?? (meta["modelUsage"] as? Object)?["model"] as? String,
-                  let model = modelLabels[key], let source = Decode.googleSource(model),
-                  let time = date(meta["createdAt"] ?? value["lastModifiedTime"]) else { continue }
-            lastSteps = marker
-            return Activity(model: model, time: time, source: source)
+        guard let summaries = response["trajectorySummaries"] as? [String: Object] else { return }
+        func modified(_ item: Object) -> String {
+            (item["lastModifiedTime"] ?? item["lastUserInputTime"]) as? String ?? ""
         }
-        return nil
+        // Recheck the terminal state even when the final step count didn't change.
+        let roots = summaries.filter { ConversationChanges.isRoot($0.value) }
+            .sorted { modified($0.value) > modified($1.value) }
+        let limit = Date().addingTimeInterval(-30 * 86400)
+        var budget = 5
+        for (id, value) in roots {
+            guard let count = value["stepCount"] as? Int, count > 0,
+                  let time = date(modified(value)), time >= limit else { continue }
+            let marker = [String(count), value["status"] as? String ?? "",
+                          value["latestExecutorTerminationReason"] as? String ?? "", modified(value)].joined(separator: "/")
+            let previous = lastSteps[id]
+            if previous?.marker == marker { continue }
+            if budget == 0 { break }
+            budget -= 1
+            let offset = max(0, min((previous?.count ?? 0) - 3, count - 5), count - 50)
+            guard let tail = try? await hub.call("GetCascadeTrajectorySteps", ["cascadeId": id, "stepOffset": offset]),
+                  let steps = tail["steps"] as? [Object], !steps.isEmpty else { continue }
+            pending.hub(id: id, summary: value, steps: steps, names: modelLabels, showNames: showNames)
+            lastSteps[id] = (marker, count)
+        }
+        if let model = pending.recent, model.time > (recent?.time ?? .distantPast) { recent = model }
     }
 }
 

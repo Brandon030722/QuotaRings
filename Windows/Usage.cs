@@ -52,24 +52,41 @@ namespace QuotaRings
     {
         public string Model;
         public long Tokens;
+        public UsageBill Bill;
+        public UsageCall Enriched(UsageCall old)
+        {
+            if (old?.Bill == null || old.Model != Model) return this;
+            var merged = new UsageBill { Reported=Money.Best(Bill?.Reported,old.Bill.Reported),
+                Parts=Bill?.Parts ?? (Tokens == old.Tokens ? old.Bill.Parts : null), At=Bill?.At ?? old.Bill.At };
+            return new UsageCall { Model=Model, Tokens=Tokens, Bill=merged };
+        }
     }
 
     public class DailyUsage
     {
         public bool Local;
+        public bool Sessions;
+        public bool LoggedOnly;
+        public Money Reported;
         public long Tokens;
         public int? Requests;
         public Dictionary<string, UsageCall> Calls = new Dictionary<string, UsageCall>();
 
-        public IEnumerable<ModelCount> Models()
+        public void AddCall(string hash, UsageCall call)
         {
-            return Calls.Values.GroupBy(c => c.Model)
-                .Select(g => new ModelCount { Name = g.Key, Tokens = g.Sum(c => c.Tokens), Count = g.Count() })
-                .OrderByDescending(m => m.Tokens).ThenBy(m => m.Name);
+            Calls.TryGetValue(hash,out var old);
+            Calls[hash] = call.Enriched(old);
+        }
+
+        public IEnumerable<ModelCount> Models(RateBook book = null)
+        {
+            return Spend.Rows(Calls.Values,book);
         }
 
         public string Coverage()
         {
+            if (LoggedOnly) return "仅有已记录请求 · 网关未提供全天汇总";
+            if (Sessions) return "本机会话记录 · 按模型请求统计";
             if (Local) return "仅本机代理记录 · 输入和输出合计";
             if (Calls.Count == 0) return Requests == 0 && Tokens == 0 ? "当日没有调用" : "仅有当日汇总";
             if (Requests == Calls.Count && Tokens == Calls.Values.Sum(c => c.Tokens)) return "明细与当日总量一致";
@@ -82,6 +99,7 @@ namespace QuotaRings
         public string Name;
         public long Tokens;
         public int Count;
+        public Spend Spend = new Spend();
     }
 
     public class PointSample
@@ -100,6 +118,8 @@ namespace QuotaRings
 
     public class Archive
     {
+        // Internal so the JSON archive never persists conversation names.
+        internal readonly List<TurnDone> CompletedTurns = new List<TurnDone>();
         public Dictionary<string, DailyUsage> Days = new Dictionary<string, DailyUsage>();
         public List<PointSample> History = new List<PointSample>();
         public string Unit = "%";
@@ -120,12 +140,23 @@ namespace QuotaRings
                 if (!Days.TryGetValue(pair.Key, out previous)) Days[pair.Key] = pair.Value;
                 else
                 {
-                    previous.Tokens = pair.Value.Tokens;
-                    previous.Requests = pair.Value.Requests;
+                    if (!pair.Value.LoggedOnly)
+                    {
+                        previous.LoggedOnly = false;
+                        previous.Reported = previous.Tokens == pair.Value.Tokens && previous.Requests == pair.Value.Requests ?
+                            Money.Best(pair.Value.Reported,previous.Reported) : pair.Value.Reported;
+                        previous.Tokens = pair.Value.Tokens;
+                        previous.Requests = pair.Value.Requests;
+                    }
                     if (previous.Local && !pair.Value.Local && pair.Value.Calls.Count > 0) previous.Calls.Clear();
                     if (previous.Calls.Count == 0) previous.Local = pair.Value.Local;
                     if (previous.Local == pair.Value.Local)
-                        foreach (var call in pair.Value.Calls) previous.Calls[call.Key] = call.Value;
+                        foreach (var call in pair.Value.Calls) previous.AddCall(call.Key,call.Value);
+                    if (previous.LoggedOnly)
+                    {
+                        previous.Tokens = previous.Calls.Values.Sum(c => c.Tokens);
+                        previous.Requests = previous.Calls.Count;
+                    }
                 }
             }
             if (current.Updated < Updated) return;

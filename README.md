@@ -28,7 +28,7 @@
 
 <p align="center">
   <a href="https://quota.youshu-archive.com/">官方网站与直接下载</a>　·　
-  <a href="https://github.com/Brandon030722/QuotaRings/releases/tag/v1.6.3">1.6.3 更新说明</a>　·　
+  <a href="https://github.com/Brandon030722/QuotaRings/releases/tag/v1.6.5">1.6.5 更新说明</a>　·　
   <a href="Android/README.md">Android 图文教程</a>　·　
   <a href="iOS/README.md">iPhone 图文教程</a>　·　
   <a href="https://github.com/Brandon030722/QuotaRings/releases/latest/download/SHA256SUMS.txt">下载校验清单</a>
@@ -44,11 +44,17 @@
 
 在电脑上点开网关的某一天，查看每个模型消耗的 Token 和调用次数。历史记录保存在本机。两种手机小组件都能从 Mac 接收加密的四环读数，支持不同账号和跨网络查看。
 
-## 1.6.3 更新
+## 1.6.5 更新
 
-官网、macOS、Windows 和 Android 换上白底单环图标。从顶部顺时针由浅灰快速加深，然后平滑过渡到黑色。小组件的彩色四环和厂商标志保持原样。
+**看清每个模型的花费。** 左键点圆环 →「今日花费」，按今天、近 7 天或近 30 天查看金额和调用次数。点模型名可展开输入、输出和缓存 Token，点「设单价」可自填人民币或美元费率。实扣、网关折算和估算分别列出。仅有余额或订阅额度百分比时，无法推算单个模型的花费。
 
-Mac 用户可以右键四环选择「检查更新…」。Windows 与 Android 可以从[官网下载区](https://quota.youshu-archive.com/#downloads)获取新安装包。iPhone 继续使用 1.6.2 的 Scriptable 脚本，已升级的用户无需再次导入。
+**对话跑完，圆环旁就有提醒。** 桌面端按已经确认的完成事件弹出气泡，长标题自动缩短。右键 →「任务完成气泡」，可预览、仅显示模型或关闭提醒。支持 Codex、Claude Code、Antigravity 和明确提供对话结束信息的网关。普通 API 请求成功不会单独触发。
+
+![任务完成提醒，使用演示标题](docs/demo-task.png)
+
+[模型花费、价格来源与提醒设置](docs/desktop-usage.md)　·　[网页版演示](https://quota.youshu-archive.com/#features)
+
+Mac 用户可以右键四环选择「检查更新…」。Windows 用户先右键退出旧版，再[下载并运行安装包](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Windows.exe)。Android 继续使用 1.6.3，iPhone 沿用 1.6.2。手机端无需重新安装或配对。
 
 ## iPhone 小组件
 
@@ -154,6 +160,8 @@ Mac 版内置配对引导和手机脚本。右键桌面四环或点菜单栏圆�
 | 四个圆环、移动、置顶、手动刷新 | 支持 | 支持 |
 | 登录时自动打开，默认关闭 | 支持 | 支持 |
 | 额度和余额趋势、按日模型明细 | SQLite 本地保存 | JSON 本地保存 |
+| 模型花费、Token 明细、自填单价 | 支持 | 支持 |
+| 完成气泡、隐藏标题、关闭提醒 | 支持 | 支持 |
 | 自定义网关、DeepSeek、OpenRouter | 支持 | 支持 |
 | Codex | 本地会话事件与账户查询 | 本机近期会话中的额度事件 |
 | Antigravity、Claude Code、CC Switch | 支持 | 支持 |
@@ -170,8 +178,8 @@ Mac 版内置配对引导和手机脚本。右键桌面四环或点菜单栏圆�
 ### 数据刷新
 
 - 手机扫码同步从 Mac 每 5 分钟检查一次。读数有变化时发送，重复读数通常每 10 分钟补发一次。中转每天限发 250 条，余量紧张时按服务器返回的额度和重置时间降频，并预留 5 条供配对和手动操作。手机的刷新计时独立于 Mac，实际显示可能更晚。需要立刻查看时，先在 Mac 的「连接手机…」点「立即同步」，再到手机手动刷新。[ntfy 服务限制](https://docs.ntfy.sh/publish/#limitations)
-- Mac 的 Codex 每约 1.5 秒检查本地增量，并周期性核对账户。Antigravity 前台或活跃时约 8 秒，其余时间约 45 秒。Google 组内模型共享额度。Claude Code 通过状态栏上报。启用时会征求确认，并只在 `~/.claude/settings.json` 没有其他状态栏命令时注册。移动或卸载前可在同一菜单断开。
-- Mac 的自定义网关按近期活动约 10–45 秒刷新，DeepSeek 和 OpenRouter 约 60 秒。Windows 正常读取时约每 2 秒检查 Codex 和 Claude Code 的本机事件，每 8 秒查看 Antigravity，每 10–45 秒刷新网关。实际更新还取决于网络、服务结算和上报精度。
+- Mac 的 Codex 每约 1.5 秒检查本地增量，并周期性核对账户。Antigravity 前台或活跃时约 4 秒，其余时间约 15 秒。Google 组内模型共享额度。Claude Code 通过状态栏上报。启用时会征求确认，并只在 `~/.claude/settings.json` 没有其他状态栏命令时注册。移动或卸载前可在同一菜单断开。
+- Mac 的自定义网关按近期活动约 10–45 秒刷新，DeepSeek 和 OpenRouter 约 60 秒。Windows 正常读取时约每 2 秒检查 Codex 和 Claude Code 的本机事件，每 4–15 秒查看 Antigravity，每 10–45 秒刷新网关。实际更新还取决于网络、服务结算和上报精度。
 - 趋势可切换 1 小时、6 小时、24 小时、7 天和 30 天。相同读数最多每分钟采样一次，间隔超过 5 分钟会断开曲线。30 天是图表回看范围，磁盘上的历史继续保存。
 
 ## 自定义接口
@@ -193,7 +201,7 @@ Mac 版内置配对引导和手机脚本。右键桌面四环或点菜单栏圆�
 | macOS | `~/Library/Application Support/QuotaRings/History.sqlite3`，右键可在访达中显示 | 手动密钥存入钥匙串。选择 CC Switch 时按配置 ID 和地址只读获取凭据 |
 | Windows | `%LOCALAPPDATA%\QuotaRings\Data\` | 手动密钥由 Windows DPAPI 按当前用户和地址加密。CC Switch 密钥按需只读获取 |
 
-历史会记录时间、数值、模型名、请求标识的摘要及统计信息。聊天内容、原始接口响应和明文密钥不会写入历史。额度查询禁止重定向。网关凭据变更会切换历史序列。移除配置或卸载后历史文件仍保留，备份时请先退出应用。
+历史会记录时间、数值、模型名、请求标识的摘要及统计信息。桌面版还保存可用的 Token 分类和费用来源。对话标题仅用于本机气泡，不写入历史或手机同步数据。聊天正文、原始接口响应和明文密钥不会写入历史。额度查询禁止重定向。网关凭据变更会切换历史序列。移除配置或卸载后历史文件仍保留，备份时请先退出应用。
 
 卸载前，请取消「开机自启动」。Windows 如已移除应用，可按 Win + R，输入 `shell:startup`，删除自己的 Quota Rings 快捷方式。在右键菜单可断开 Claude Code 状态栏并移除手动密钥配置。扫码同步用户先打开「连接手机… → 停止同步」，再在安卓应用选「断开这台手机」，或在 iPhone 脚本内选「断开并清除手机读数」。使用过 iCloud 文件夹同步的用户请另行运行 `Sync-iPhone.command` 并输入 **2**。退出应用后，Mac 可将应用移入废纸篓，Windows 可移除安装目录和开始菜单里的 Quota Rings 快捷方式。
 
@@ -239,6 +247,6 @@ make package     # 生成 Mac 通用安装包和手机包，均在 .build 目录
 ./Windows/build.ps1
 ```
 
-生成的安装程序位于 `.build/QuotaRings-Windows.exe`。Windows 工作流用合成数据验证密钥加密、模型汇总、去重、重启读取、三种本机来源、五个界面和安装启动。运行 `node Tests/widget.mjs` 可离线检查手机脚本的额度计算、过期读数和缓存。此测试使用模拟的 Scriptable 接口，真机布局和刷新仍取决于 iOS。
+生成的安装程序位于 `.build/QuotaRings-Windows.exe`。Windows 工作流用合成数据验证密钥加密、模型汇总、去重、重启读取、三种本机来源、模型花费、完成气泡和安装启动。运行 `node Tests/widget.mjs` 可离线检查手机脚本的额度计算、过期读数和缓存。此测试使用模拟的 Scriptable 接口，真机布局和刷新仍取决于 iOS。
 
 [更新记录](CHANGELOG.md) · [Codex App Server](https://developers.openai.com/codex/app-server/) · [Claude Code 状态栏](https://code.claude.com/docs/en/statusline) · [DeepSeek 余额](https://api-docs.deepseek.com/api/get-user-balance/) · [OpenRouter 余额](https://openrouter.ai/docs/api/api-reference/credits/get-remaining-credits) · [OpenAI 标志来源](https://openai.com/brand/)

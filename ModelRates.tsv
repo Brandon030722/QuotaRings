@@ -1,0 +1,46 @@
+# 2026-12-13 | standard text rates per million tokens | source links in docs/desktop-usage.md
+# id currency input output cached write [threshold input-multiplier output-multiplier]
+gpt-6.3-astra	USD	8	40	0.4	10	272000	2	1.5
+gpt-6.2-astra	USD	8	40	0.4	10	272000	2	1.5
+gpt-6.2-sol	USD	2	10	0.1	2.5	272000	2	1.5
+gpt-6.1-sol	USD	2	10	0.1	2.5	272000	2	1.5
+gpt-6.1-terra	USD	1	5	0.05	1.25
+gpt-6-astra	USD	10	50	1	12.5	272000	2	1.5
+gpt-6-sol	USD	2	10	0.2	2.5	272000	2	1.5
+gpt-6-luna	USD	0.1	0.5	0.01	0.125
+gpt-5.5	USD	5	30	0.5	5	272000	2	1.5
+gpt-5.4	USD	2.5	15	0.25	2.5	272000	2	1.5
+gpt-5.4-mini	USD	0.75	4.5	0.075	0.75
+gpt-5.3-codex	USD	1.75	14	0.175	1.75
+gpt-5.2	USD	1.75	14	0.175	1.75
+gpt-5.2-codex	USD	1.75	14	0.175	1.75
+gpt-5.1-codex	USD	1.25	10	0.125	1.25
+gpt-5-codex	USD	1.25	10	0.125	1.25
+gpt-5-mini	USD	0.25	2	0.025	0.25
+claude-fable-5-2	USD	8	40	0.2	10
+claude-fable-5-1	USD	10	50	0.25	12.5
+claude-fable-5	USD	10	50	1	12.5
+claude-haiku-5-5	USD	0.1	0.5	0.01	0.125	100000	5	5
+claude-opus-5-5	USD	4	20	0.2	5
+claude-sonnet-5-5	USD	2	10	0.1	2.5
+claude-opus-5	USD	5	25	0.5	6.25
+claude-opus-4-8	USD	5	25	0.5	6.25
+claude-opus-4-7	USD	5	25	0.5	6.25
+claude-opus-4-6	USD	5	25	0.5	6.25
+claude-opus-4-5	USD	5	25	0.5	6.25
+claude-opus-4-1	USD	15	75	1.5	18.75
+claude-sonnet-5	USD	2	10	0.2	2.5
+claude-sonnet-4-6	USD	3	15	0.3	3.75
+claude-sonnet-4-5	USD	3	15	0.3	3.75
+claude-haiku-4-5	USD	1	5	0.1	1.25
+gemini-4-carbon	USD	4	20	0.2	4
+gemini-4-neon	USD	3	15	0.15	3
+gemini-4-hydrogen	USD	1.5	7.5	0.075	1.5
+gemini-3.1-pro-preview	USD	2	12	0.2	2	200000	2	1.5
+qwen4-max	CNY	10	30	0.5	10
+qwen3.8-max	CNY	12	36	1.5	12
+qwen3.8-flash	CNY	0.8	2.7	0.1	0.8
+deepseek-flash	USD	0.15	0.6	0.003	0.15
+deepseek-v4.1-flash	USD	0.15	0.6	0.003	0.15
+deepseek-v4-flash	USD	0.15	0.6	0.003	0.15
+deepseek-v4-pro	USD	0.66	1.98	0.022	0.66

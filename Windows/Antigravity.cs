@@ -23,7 +23,14 @@ namespace QuotaRings
         static long fetched, labelsFetched;
         static int lastPid;
 
-        static string Group(string name)
+        internal static volatile bool ShowNames;
+        internal static readonly System.Collections.Concurrent.ConcurrentQueue<ConversationChanges> Pending =
+            new System.Collections.Concurrent.ConcurrentQueue<ConversationChanges>();
+        static readonly Dictionary<string,string> markers = new Dictionary<string,string>();
+        static readonly Dictionary<string,long> counts = new Dictionary<string,long>();
+        static readonly Dictionary<string,Tuple<string,long>> latest = new Dictionary<string,Tuple<string,long>>();
+
+        internal static string Group(string name)
         {
             var text = (name ?? "").ToLowerInvariant();
             if (text.Contains("gemini") || text.Contains("orchestrator")) return "gemini";
@@ -81,22 +88,33 @@ namespace QuotaRings
             var all = await Call(port, token, "GetAllCascadeTrajectories", new { });
             var entries = Field(all, "trajectorySummaries") as Map;
             if (entries == null) return;
-            var newest = entries.OrderByDescending(row => Field(row.Value, "lastUserInputTime") as string).FirstOrDefault();
-            var count = Count(newest.Value, "stepCount") ?? 0;
-            if (count == 0) return;
-            var tail = await Call(port, token, "GetCascadeTrajectorySteps",
-                new { cascadeId = newest.Key, stepOffset = Math.Max(0, count - 5) });
-            foreach (var step in Rows(tail, "steps").Reverse())
+            foreach (var entry in latest)
+                if (groups.TryGetValue(entry.Key,out var old)) { old.Model=entry.Value.Item1; old.Activity=entry.Value.Item2; }
+            Func<object,string> modified = e => Field(e,"lastModifiedTime") as string ?? Field(e,"lastUserInputTime") as string;
+            int budget = 5;
+            foreach (var row in entries.OrderByDescending(k => modified(k.Value)))
             {
-                var key = Field(step, "metadata.generatorModel") as string ?? Field(step, "metadata.modelUsage.model") as string;
-                if (key == null || !names.TryGetValue(key, out var model)) continue;
-                var id = Group(model);
-                var time = Field(step, "metadata.createdAt") as string ?? Field(newest.Value, "lastModifiedTime") as string;
-                if (id == null || !groups.TryGetValue(id, out var group) || !DateTimeOffset.TryParse(time, out var at)) continue;
-                group.Model = model;
-                group.Activity = at.ToUnixTimeSeconds();
-                break;
+                var summary = row.Value as Map;
+                var count = Count(summary,"stepCount") ?? 0;
+                if (summary == null || count == 0 || !ConversationChanges.Root(summary) ||
+                    !DateTimeOffset.TryParse(modified(summary),out var at) || at < DateTimeOffset.UtcNow.AddDays(-30)) continue;
+                string marker = count + "/" + Field(summary,"status") + "/" +
+                    Field(summary,"latestExecutorTerminationReason") + "/" + modified(summary);
+                if (markers.TryGetValue(row.Key,out var prior) && prior == marker) continue;
+                if (budget-- == 0) break;
+                counts.TryGetValue(row.Key,out var previous);
+                var offset = Math.Max(0, Math.Max(count-50,Math.Min(previous-3,count-5)));
+                var tail = await Call(port,token,"GetCascadeTrajectorySteps",new { cascadeId = row.Key, stepOffset = offset });
+                var steps = Rows(tail,"steps").ToList();
+                if (steps.Count == 0) continue;
+                var changes = new ConversationChanges();
+                changes.Hub(row.Key,summary,steps,names,ShowNames,groups);
+                Pending.Enqueue(changes);
+                markers[row.Key] = marker;
+                counts[row.Key] = count;
             }
+            foreach (var entry in groups)
+                if (entry.Value.Activity > 0) latest[entry.Key] = Tuple.Create(entry.Value.Model,entry.Value.Activity);
         }
 
         static async Task<Dictionary<string, Archive>> Discover()
@@ -121,7 +139,7 @@ namespace QuotaRings
                             && !path.EndsWith(@"\antigravity\resources\app\extensions\antigravity\bin\language_server_windows_x64.exe", StringComparison.OrdinalIgnoreCase)) continue;
                     }
                     var response = await Call(port, token, "RetrieveUserQuotaSummary", new { });
-                    if (lastPid != pid) { lastPid = pid; names.Clear(); labelsFetched = 0; }
+                    if (lastPid != pid) { lastPid = pid; names.Clear(); labelsFetched = 0; markers.Clear(); counts.Clear(); latest.Clear(); }
                     if (Now - labelsFetched > 300)
                     {
                         try
@@ -132,6 +150,7 @@ namespace QuotaRings
                                 var label = Field(item, "label") as string;
                                 var key = Field(item, "modelOrAlias.model") as string ?? Field(item, "modelId") as string;
                                 if (key != null && ValidModel(label)) names[key] = label;
+                                if (Field(item,"modelId") is string modelId && ValidModel(label)) names[modelId] = label;
                             }
                             labelsFetched = Now;
                         }

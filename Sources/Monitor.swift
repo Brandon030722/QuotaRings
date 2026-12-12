@@ -8,6 +8,23 @@ final class Monitor {
     private(set) var recent: Activity?
     private(set) var history: QuotaHistory
     var onChange: (() -> Void)?
+    var onFinished: ((TurnDone) -> Void)?
+    private let conversations = ConversationScanner()
+    private var filtering = CompletionFilter()
+    private var collecting = false
+
+    func setRate(_ rate: ModelRate?, for model: String) {
+        history.setRate(rate, model: model)
+        onChange?()
+    }
+
+    private func applyConversations(_ change: ConversationChanges) {
+        if change.usage.values.contains(where: { !$0.isEmpty }) {
+            history.recordSessions(change.usage)
+            onChange?()
+        }
+        for turn in filtering.take(change.finished) where BubbleMode.current != .off { onFinished?(turn) }
+    }
 
     private let scanner = LocalScanner()
     private let google = Antigravity()
@@ -60,9 +77,14 @@ final class Monitor {
     }
 
     private func accept(_ reading: Reading) {
-        readings[reading.source] = reading
+        var snapshot = reading
+        snapshot.completedTurns = []
+        readings[reading.source] = snapshot
         history.record(reading)
         messages[reading.source] = nil
+        if !reading.completedTurns.isEmpty {
+            applyConversations(ConversationChanges(finished: reading.completedTurns))
+        }
     }
 
     func forgetClaude() {
@@ -185,6 +207,14 @@ final class Monitor {
 
     private func tick() {
         let now = Date()
+        if !collecting {
+            collecting = true
+            Task {
+                let changes = await conversations.scan(showNames: BubbleMode.current == .title)
+                collecting = false
+                applyConversations(changes)
+            }
+        }
         if !scanning {
             scanning = true
             Task { apply(await scanner.scan()) }
@@ -219,7 +249,7 @@ final class Monitor {
             loading.insert(.gemini)
             Task {
                 do {
-                    let (list, model) = try await google.load()
+                    let (list, model) = try await google.load(showNames: BubbleMode.current == .title)
                     for id in [Source.gemini, .partner] {
                         if let value = list.first(where: { $0.source == id }) { accept(value) }
                         else {
@@ -229,7 +259,8 @@ final class Monitor {
                     }
                     if let model { record(model) }
                     let running = model.map { Date().timeIntervalSince($0.time) < 90 } ?? false
-                    next[.gemini] = Date().addingTimeInterval(googleActive || running ? 8 : 45)
+                    next[.gemini] = Date().addingTimeInterval(googleActive || running ? 4 : 15)
+                    applyConversations(await google.drain())
                 } catch {
                     fail(.gemini, error)
                     fail(.partner, error)

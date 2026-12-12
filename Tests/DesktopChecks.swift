@@ -1,0 +1,247 @@
+import Foundation
+import SQLite3
+
+enum DesktopChecks {
+    static func run() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try prices()
+        try gateway(root.appendingPathComponent("legacy.sqlite"))
+        try await sessions(root)
+        hub()
+        geometry()
+        print("PASS · desktop cost precedence and rate overrides, schema upgrade, JSONL, Hub, privacy and bubble placement")
+    }
+
+    private static func prices() throws {
+        let parts = TokenParts(input: 10000, output: 2000, cached: 2000, written: 0)
+        let bill = UsageBill(parts: parts)
+        let book = RateBook()
+        precondition(ModelRate.catalog.count >= 35)
+        precondition(book.resolve("openai/gpt-5.4", tokens: 14000, bill: bill)?.text == "API 估算 $0.0555")
+        precondition(book.resolve("gpt-5.4-unlisted", tokens: 14000, bill: bill) == nil)
+        precondition(book.resolve("gpt-5.4", tokens: 14000, bill: nil) == nil)
+        precondition(book.resolve("Claude Sonnet 4.6 (Thinking)", tokens: 14000, bill: bill)?.text == "API 估算 $0.0606")
+        precondition(book.resolve("Gemini 4 Neon (High)", tokens: 14000, bill: bill)?.text == "API 估算 $0.0603")
+        let long = TokenParts(input:280000,output:1000,cached:0,written:0)
+        precondition(book.resolve("gpt-5.4",tokens:long.total,bill:UsageBill(parts:long))?.text == "API 估算 $1.42")
+        let fixed = ModelRate(currency:"CNY",input:10,output:10,cached:10,written:10)
+        let blended = RateBook(custom:["nova":fixed])
+        precondition(blended.resolve("Nova",tokens:14000,bill:nil)?.text == "自定估算 ¥0.1400")
+        let free = Money.reported(["charged_usd":0,"cost_usd":11])!
+        precondition(free.text == "实扣 $0.00")
+        precondition(blended.resolve("Nova",tokens:14000,bill:UsageBill(parts:parts,reported:free)) == free)
+        precondition(Money.reported(["cost":1,"currency":"EUR"]) == nil && Money.reported(["charged_amount":1]) == nil)
+        precondition(Money.reported(["charged_cny":-1]) == nil && Money.reported(["cost_usd":true]) == nil)
+        precondition(!ModelRate(currency:"USD",input:.nan,output:1,cached:1,written:1).valid)
+        precondition(TokenParts.read(["input_tokens":20,"cached_tokens":21,"output_tokens":10]) == nil)
+        precondition(TokenParts.read(["input_tokens":100,"output_tokens":22,"cached_tokens":4,
+                                      "reasoning_output_tokens":10])?.total == 122)
+        precondition(UsageDates.first("2026-01-03",7) == "2025-12-28")
+        let defaultsID = "qr-demo-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName:defaultsID)!
+        defer { defaults.removePersistentDomain(forName: defaultsID) }
+        var custom = RateBook()
+        custom.set(fixed,for:"Nova",defaults:defaults)
+        precondition(RateBook.load(defaults).custom["nova"] == fixed)
+        custom.set(nil,for:"Nova",defaults:defaults)
+        precondition(RateBook.load(defaults).custom.isEmpty)
+        var mixed = Spend()
+        mixed.add(free)
+        mixed.add(blended.resolve("Nova",tokens:14000,bill:nil))
+        precondition(mixed.label(3) == "部分 · 实扣 $0.00 · 自定估算 ¥0.1400")
+    }
+
+    private static func create(_ file: URL, _ sql: String) {
+        var db: OpaquePointer?
+        precondition(sqlite3_open(file.path,&db) == SQLITE_OK)
+        defer { sqlite3_close(db) }
+        precondition(sqlite3_exec(db,sql,nil,nil,nil) == SQLITE_OK)
+    }
+
+    private static func gateway(_ file: URL) throws {
+        let profile = GatewayProfile()
+        let id = profile.source
+        let today = UsageDates.key()
+        let now = Date()
+        create(file,"""
+          CREATE TABLE daily(source TEXT,series TEXT,day TEXT,tokens INTEGER,requests INTEGER,stamp REAL,
+             PRIMARY KEY(source,series,day)) WITHOUT ROWID;
+          CREATE TABLE usage_events(source TEXT,series TEXT,day TEXT,local INTEGER,fingerprint TEXT,model TEXT,tokens INTEGER,
+             PRIMARY KEY(source,series,day,local,fingerprint)) WITHOUT ROWID;
+          INSERT INTO daily VALUES('\(id.rawValue)','demo','2025-08-03',200,1,1);
+          INSERT INTO usage_events VALUES('\(id.rawValue)','demo','2025-08-03',0,'0','gpt-5.4',200);
+          """)
+        func sample(_ extras: Object, _ seconds: Int, summary: Object = [:]) throws -> Reading {
+            let row: Object = ["id":1,"timestamp":now.ISO8601Format(),"model":"gpt-5.4","total_tokens":14000,
+                               "prompt_tokens":12000,"cached_tokens":2000,"completion_tokens":2000,"status_code":200]
+            let day: Object = ["date":today,"total_tokens":14000,"request_count":1]
+            let data: Object = ["current_date":today,"current_user":["daily_limit":1000000],"today_used_tokens":14000,
+                                "today_requests":1, "currency":"CNY","today_cost":4.8,
+                                "daily_summaries":[day.merging(summary) { _,v in v }],
+                                "recent_logs":[row.merging(extras) { _,v in v }]]
+            var reading = try GatewayAPI.decode(data,profile:profile)
+            reading.seriesID = "demo"; reading.updated = now.addingTimeInterval(Double(seconds))
+            return reading
+        }
+        do {
+            var history = QuotaHistory(file:file)
+            history.record(try sample(["charged_usd":0.33,"cost":3],0,summary:["charged_usd":0.7]))
+            history.record(try sample([:],1))
+            history.record(try sample(["cost_cny":44],2))
+            precondition(history.breakdowns[id]?[today]?.spend.label(1) == "实扣 $0.3300")
+            precondition(history.days[id]?.last?.reported?.text == "实扣 $0.7000")
+            history.record(try sample(["charged_usd":0.31],3))
+        }
+        var history = QuotaHistory(file:file)
+        _ = history.restore(id)
+        precondition(!history.storageError)
+        precondition(history.breakdowns[id]?["2025-08-03"]?.spend.label(1) == "暂无法计价")
+        precondition(history.breakdowns[id]?[today]?.spend.label(1) == "实扣 $0.3100")
+        precondition(history.breakdowns[id]?[today]?.requests == 1)
+        let data = DetailData(source:id,reading:nil,selected:nil,activity:nil,message:nil,updating:false,automatic:true,
+                              daily:history.days[id]!,breakdowns:history.breakdowns[id]!)
+        precondition(SpendPeriod(data,range:1).title == "实扣 $0.7000")
+        var custom = GatewayProfile()
+        custom.mode = .percent
+        custom.valuePath = "remaining"
+        let request: Object = ["timestamp":now.ISO8601Format(), "status_code":200, "model":"gpt-5.4", "id":5,
+                               "usage":["input_tokens":10000,"output_tokens":2000], "conversation_title":"合成验收"]
+        let plain = try GatewayAPI.decode(["remaining":73,"recent_logs":[request]], profile:custom)
+        precondition(plain.completedTurns.isEmpty && plain.usageEvents.first?.tokens == 12000)
+        let completed = request.merging(["turn_status":"completed","turn_id":"turn-1"]) { _,v in v }
+        let done = try GatewayAPI.decode(["remaining":73,"recent_logs":[completed]], profile:custom)
+        precondition(done.completedTurns.count == 1 && done.completedTurns[0].source == custom.source)
+        history.record(plain)
+        history.record(done)
+        precondition(history.days[custom.source]?.last?.loggedOnly == true)
+        precondition(history.days[custom.source]?.last?.requests == 1)
+        let newData = DetailData(source:custom.source,reading:nil,selected:nil,activity:nil,message:nil,updating:false,
+                                 automatic:true,daily:history.days[custom.source]!,breakdowns:history.breakdowns[custom.source]!)
+        precondition(SpendPeriod(newData,range:1).title == "部分 · API 估算 $0.0550")
+    }
+
+    static func sessions(_ root: URL) async throws {
+        let codexRoot = root.appendingPathComponent(".codex")
+        let codex = codexRoot.appendingPathComponent("sessions/rollout-0.jsonl")
+        let claude = root.appendingPathComponent(".claude/projects/project/conversation.jsonl")
+        for file in [codex,claude] {
+            try FileManager.default.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true)
+            try Data().write(to:file)
+        }
+        let clock = Date()
+        let stamp = clock.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds:true))
+        let label = "按模型核对这周的全部请求和缓存消耗"
+        let db = codexRoot.appendingPathComponent("state_99.sqlite")
+        create(db,"""
+            CREATE TABLE threads(rollout_path TEXT,model TEXT,title TEXT,name TEXT,archived INTEGER,updated_at INTEGER,source TEXT);
+            INSERT INTO threads VALUES('\(codex.path)','gpt-5.4','fallback','\(label)',0,\(Int(clock.timeIntervalSince1970)),'cli');
+            """)
+        func append(_ file: URL,_ line: String) throws {
+            let handle = try FileHandle(forWritingTo:file)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf:Data(line.utf8))
+        }
+        func event(_ kind: String, turn: String = "a", extra: String = "") -> String {
+            #"{"timestamp":"\#(stamp)","type":"event_msg","payload":{"type":"\#(kind)","turn_id":"\#(turn)"\#(extra)}}"#
+        }
+        let token = event("token_count",extra:#","info":{"total_token_usage":{"input_tokens":12000,"cached_input_tokens":2000,"output_tokens":2000,"reasoning_output_tokens":1900}}"#)
+        try append(codex,event("task_started") + "\n" + token + "\n" + token + "\n" + event("task_complete"))
+        let scanner = ConversationScanner(home:root,env:[:])
+        var filter = CompletionFilter(launched:clock.addingTimeInterval(-1))
+        let first = await scanner.scan(showNames:true,now:clock)
+        precondition(first.finished.isEmpty && first.usage[.codex]?.count == 1)
+        try append(codex,"\n" + event("task_complete") + "\n" + String(repeating:" ",count:3*1024*1024) + "\n")
+        try append(codex,event("turn_aborted",turn:"b")+"\n"+event("task_complete",turn:"b")+"\n")
+        try append(codex,event("task_complete",turn:"c",extra:#","status":"failed""#)+"\n")
+        let second = await scanner.scan(showNames:true,now:clock)
+        let done = filter.take(second.finished,now:clock)
+        precondition(done.count == 1 && done[0].text(.title) == "「按模型核对这周的全部请求和缓…」任务跑完")
+        precondition(done[0].text(.model) == "gpt-5.4 任务跑完")
+        precondition(filter.take(second.finished,now:clock).isEmpty)
+        try append(codex,event("task_started",turn:"d")+"\n"+event("task_complete",turn:"d")+"\n")
+        let third = await scanner.scan(showNames:false,now:clock)
+        precondition(filter.take(third.finished,now:clock).first?.name == nil && third.finished.count == 1)
+        var cold = CompletionFilter(launched:clock.addingTimeInterval(1))
+        precondition(cold.take(done,now:clock.addingTimeInterval(3)).isEmpty)
+
+        func response(_ id:String,reason:String) -> String {
+            #"{"metadata":"\#(String(repeating:"x",count:740))","timestamp":"\#(stamp)","type":"assistant","message":{"id":"\#(id)","model":"claude-sonnet-4-6","stop_reason":"\#(reason)","usage":{"input_tokens":100,"output_tokens":200,"cache_read_input_tokens":1200,"cache_creation_input_tokens":300}}}"#
+        }
+        try append(claude,#"{"type":"custom-title","customTitle":"桌面验收"}"#+"\n"+response("a",reason:"tool_use")+"\n")
+        let middle = await scanner.scan(showNames:false,now:clock)
+        precondition(middle.finished.isEmpty && middle.usage[.claude]?.first?.tokens == 1800)
+        try append(claude,response("b",reason:"end_turn")+"\n")
+        let final = await scanner.scan(showNames:true,now:clock)
+        precondition(final.finished.first?.name == "桌面验收")
+        precondition(TurnDone.shortName("https://example.invalid") == nil && TurnDone.shortName("a\nb") == nil)
+        precondition(TurnDone.shortName("实现用户加载与鉴权功能并上线验证👩🏻‍💻")?.hasSuffix("…") == true)
+        let archive = root.appendingPathComponent("archive.sqlite")
+        do {
+            var history = QuotaHistory(file:archive)
+            for group in [first,first,middle,final] { history.recordSessions(group.usage) }
+            precondition(!history.storageError)
+        }
+        let history = QuotaHistory(file:archive)
+        precondition(history.days[.codex]?.last?.requests == 1 && history.days[.claude]?.last?.requests == 2)
+        precondition(history.breakdowns[.codex]?.values.first?.spend.label(1) == "API 估算 $0.0555")
+        let persisted = rows(archive,"SELECT * FROM usage_events").flatMap { $0 }.joined()
+        precondition(!persisted.contains(label) && !persisted.contains("桌面验收") && !persisted.contains("rollout-"))
+    }
+
+    static func hub() {
+        let stamp = Date().ISO8601Format()
+        var summary: Object = ["status":"CASCADE_RUN_STATUS_IDLE","summary":"完成演示",
+            "latestExecutorTerminationReason":"EXECUTOR_TERMINATION_REASON_NO_TOOL_CALL"]
+        let meta: Object = ["completedAt":stamp,"generatorModel":"demo","executionId":"turn1",
+            "modelUsage":["inputTokens":"200","outputTokens":"100","cacheReadTokens":"1000","messageId":"response1"]]
+        let steps: [Object] = [["type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE","metadata":meta]]
+        var result = ConversationChanges()
+        func collect() { result.hub(id:"a",summary:summary,steps:steps,names:["demo":"Gemini 4 Neon"],showNames:true) }
+        collect()
+        precondition(result.finished.count == 1 && result.usage[.gemini]?.first?.tokens == 1300)
+        summary["killed"] = true
+        collect()
+        summary["killed"] = false
+        summary["trajectoryMetadata"] = ["nestingDepth":1]
+        collect()
+        precondition(result.finished.count == 1)
+    }
+    static func geometry() {
+        let screen = CGRect(x:-1280,y:0,width:1280,height:800)
+        let host = CGRect(x:-1278,y:600,width:344,height:164)
+        let placement = BubblePlacement(host:host,anchor:51,screen:screen,avoiding:nil,width:242)
+        precondition(!placement.above && screen.contains(placement.rect))
+        precondition(placement.rect.minX + placement.pointer! == host.minX + 51)
+        let second = BubblePlacement(host:host.offsetBy(dx:10,dy:-360),anchor:293,screen:screen,avoiding:nil,width:242)
+        precondition(second.above && screen.contains(second.rect))
+
+        // A single outer contour leaves the neck filled but free of any stroke.
+        for above in [true, false] {
+            for width: CGFloat in [198, 325, 350] {
+                let rect = CGRect(x: 5, y: 3, width: width, height: 62)
+                let base = above ? rect.maxY - 7.5 : rect.minY + 7.5
+                for x in [CGFloat(25), width / 2, width - 25] {
+                    let outline = BubbleShape(pointer: x, above: above).path(in: rect).cgPath
+                    let edge = outline.copy(strokingWithWidth: 0.75, lineCap: .butt, lineJoin: .round, miterLimit: 1)
+                    var starts = 0, closes = 0
+                    outline.applyWithBlock { item in
+                        if item.pointee.type == .moveToPoint { starts += 1 }
+                        if item.pointee.type == .closeSubpath { closes += 1 }
+                    }
+                    precondition(starts == 1 && closes == 1)
+                    for dx in -4...4 {
+                        let neck = CGPoint(x: rect.minX + x + CGFloat(dx), y: base)
+                        precondition(outline.contains(neck) && !edge.contains(neck))
+                    }
+                    let inner = CGPoint(x: rect.minX + x, y: base + (above ? 5 : -5))
+                    precondition(outline.contains(inner) && !edge.contains(inner))
+                    precondition(rect.contains(edge.boundingBoxOfPath))
+                    precondition(!BubbleShape(pointer: nil, above: above).path(in: rect).contains(inner))
+                }
+            }
+        }
+    }
+}

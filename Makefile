@@ -1,12 +1,24 @@
 APP := .build/QuotaRings.app
 .DEFAULT_GOAL := build
-CORE := Sources/Quota.swift Sources/QuotaHistory.swift Sources/HistoryStore.swift Sources/Gateway.swift Sources/LocalActivity.swift Sources/Remote.swift Sources/ClaudeBridge.swift Sources/MacUpdate.swift
+CORE := Sources/Quota.swift Sources/QuotaHistory.swift Sources/HistoryStore.swift Sources/ModelCosts.swift Sources/Conversations.swift Sources/Gateway.swift Sources/LocalActivity.swift Sources/Remote.swift Sources/ClaudeBridge.swift Sources/MacUpdate.swift
 SWIFT := xcrun swiftc -target $(shell uname -m)-apple-macos14.0
 RELAY := iOS/Remote/Transport.swift iOS/Remote/Session.swift
 DESKTOP := $(wildcard Sources/*.swift) $(RELAY) iOS/Remote/Setup.swift
 PHONE := .build/QuotaRingsGo.js iOS/Sync-iPhone.command iOS/Snapshot.js
 
 .PHONY: build check live run package phone sign-update
+
+.PHONY: desktop-demo
+DEMO := .build/QuotaRingsTest.app/Contents
+desktop-demo: $(DEMO)/MacOS/QuotaRingsTest
+
+$(DEMO)/MacOS/QuotaRingsTest: $(CORE) Sources/CompletionBubble.swift Sources/SpendView.swift Sources/DetailPanel.swift Sources/TrendView.swift Sources/GlassCard.swift Tests/DesktopDemo.swift OpenAI-Blossom.svg ModelRates.tsv Makefile
+	mkdir -p $(DEMO)/MacOS $(DEMO)/Resources
+	cp OpenAI-Blossom.svg ModelRates.tsv $(DEMO)/Resources/
+	printf '%s\n' '{ CFBundleExecutable = QuotaRingsTest; CFBundleIdentifier = "local.quota-rings.test"; CFBundleName = QuotaRingsTest; CFBundlePackageType = APPL; }' > $(DEMO)/Info.plist
+	plutil -convert xml1 $(DEMO)/Info.plist
+	$(SWIFT) -parse-as-library $(filter %.swift,$^) -o $@
+	codesign --force --sign - .build/QuotaRingsTest.app
 
 package: build phone
 	bash Tools/package-mac.sh
@@ -37,15 +49,16 @@ phone: $(PHONE)
 	$(SWIFT) -parse-as-library -O $(RELAY) iOS/Remote/Sender.swift -o $@
 	codesign --force --sign - $@
 
-$(APP)/Contents/MacOS/QuotaRings: $(DESKTOP) $(PHONE) .build/QuotaSender Info.plist Makefile OpenAI-Blossom.svg .build/QuotaRings.icns
+$(APP)/Contents/MacOS/QuotaRings: $(DESKTOP) $(PHONE) .build/QuotaSender Info.plist Makefile OpenAI-Blossom.svg ModelRates.tsv .build/QuotaRings.icns
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
-	cp OpenAI-Blossom.svg .build/QuotaRings.icns .build/QuotaSender $(PHONE) $(APP)/Contents/Resources/
+	cp ModelRates.tsv OpenAI-Blossom.svg .build/QuotaRings.icns .build/QuotaSender $(PHONE) $(APP)/Contents/Resources/
 	cp Info.plist $(APP)/Contents/Info.plist
 	$(SWIFT) -parse-as-library -O $(DESKTOP) -o $@
 	codesign --force --sign - $(APP)
 
-.build/checks: $(CORE) Sources/DesktopFocus.swift Tests/Checks.swift Tests/UpdateChecks.swift Makefile
+.build/checks: $(CORE) Sources/DesktopFocus.swift Sources/CompletionBubble.swift Sources/SpendView.swift Sources/DetailPanel.swift Sources/TrendView.swift Tests/Checks.swift Tests/DesktopChecks.swift Tests/UpdateChecks.swift Makefile ModelRates.tsv
 	mkdir -p .build
+	cp ModelRates.tsv .build/
 	$(SWIFT) -parse-as-library $(filter %.swift,$^) -o $@
 
 .build/relay-fixture: iOS/Remote/Transport.swift Tests/RelayFixture.swift Makefile

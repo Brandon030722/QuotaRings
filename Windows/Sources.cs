@@ -172,7 +172,6 @@ namespace QuotaRings
                     if (Field(obj, field) is System.Collections.IList list)
                         a.Models.AddRange(list.OfType<string>().Where(ValidModel));
                 }
-                AddDays(a, obj);
             }
             else if (Field(obj, "balance_infos.0.total_balance") != null)
             {
@@ -206,42 +205,69 @@ namespace QuotaRings
             }
             if (a.Unit != "%") a.Label = "账户余额";
             else if (a.Value < 0 || a.Value > 100) throw new InvalidDataException("未找到有效百分比");
+            if (obj.ContainsKey("recent_logs") || obj.ContainsKey("daily_summaries") || obj.ContainsKey("today_used_tokens"))
+                AddDays(a, obj, p);
             return a;
         }
 
-        static void AddDay(Archive a, string day, long? tokens, long? requests)
+        static void AddDay(Archive a, string day, long? tokens, long? requests, Money reported)
         {
             DateTime date;
             if (!DateTime.TryParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date)
                 || !tokens.HasValue || requests > Int32.MaxValue) return;
-            a.Days[day] = new DailyUsage { Tokens = tokens.Value, Requests = (int?)requests };
+            if (a.Days.TryGetValue(day,out var prior) && prior.Tokens == tokens && prior.Requests == requests)
+                reported = Money.Best(reported,prior.Reported);
+            a.Days[day] = new DailyUsage { Tokens = tokens.Value, Requests = (int?)requests, Reported = reported };
         }
 
-        static void AddDays(Archive a, Map obj)
+        static void AddDays(Archive a, Map obj, Profile profile)
         {
+            string currency = Field(obj,"currency") as string ?? Field(obj,"cost_currency") as string ??
+                (Field(obj,"bailian_daily_summaries") != null && Field(obj,"today_credit") != null ? "CNY" : null);
             foreach (var row in Rows(obj, "daily_summaries"))
-                AddDay(a, Field(row, "date") as string, Count(row, "total_tokens"), Count(row, "request_count"));
-            AddDay(a, Field(obj, "current_date") as string, Count(obj, "today_used_tokens"), Count(obj, "today_requests"));
+                AddDay(a, Field(row, "date") as string, Count(row, "total_tokens"), Count(row, "request_count"), Money.Reported(row,currency));
+            var today = Money.Reported(new Map { ["cost"] = Field(obj,"today_cost") },currency);
+            AddDay(a, Field(obj, "current_date") as string, Count(obj, "today_used_tokens"), Count(obj, "today_requests"), today);
             var zone = Field(obj, "timezone") as string;
+            a.Zone = zone;
             var latest = DateTimeOffset.MinValue;
             foreach (var row in Rows(obj, "recent_logs"))
             {
                 var status = Count(row, "status_code");
-                var count = Count(row, "total_tokens");
+                var usage = Field(row,"usage") as Map ?? row;
+                var parts = TokenParts.Read(usage);
+                var count = Field(row,"total_tokens") != null ? Count(row,"total_tokens") :
+                    Field(usage,"total_tokens") != null ? Count(usage,"total_tokens") : parts?.Total();
                 var model = Field(row, "model") as string;
                 var id = Convert.ToString(Field(row, "id"), CultureInfo.InvariantCulture);
                 DateTimeOffset stamp;
-                if (!status.HasValue || status < 200 || status >= 300 || !count.HasValue ||
+                if (!status.HasValue || status < 200 || status >= 300 ||
                     String.IsNullOrWhiteSpace(model) || model.Length > 120 || model.Any(Char.IsControl)
-                    || model.StartsWith("sk-") || model.StartsWith("Bearer ") || String.IsNullOrEmpty(id)
+                    || model.StartsWith("sk-") || model.StartsWith("Bearer ")
                     || !DateTimeOffset.TryParse(Field(row, "timestamp") as string, CultureInfo.InvariantCulture,
                         DateTimeStyles.None, out stamp)) continue;
                 if (zone == "Asia/Shanghai") stamp = stamp.ToOffset(TimeSpan.FromHours(8));
                 if (zone == "UTC") stamp = stamp.ToUniversalTime();
                 if (stamp > latest) { latest = stamp; a.Model = model; a.Activity = stamp.ToUnixTimeSeconds(); }
-                DailyUsage day;
-                if (a.Days.TryGetValue(stamp.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), out day))
-                    day.Calls[Storage.Hash(id)] = new UsageCall { Model = model, Tokens = count.Value };
+                var turn = Field(row,"turn_id") as string;
+                if (!String.IsNullOrEmpty(turn) && Field(row,"turn_status") as string == "completed" &&
+                    !Object.Equals(Field(row,"is_subagent"),true) && Field(row,"error") == null)
+                {
+                    var title = Antigravity.ShowNames ? Field(row,"conversation_title") as string : null;
+                    a.CompletedTurns.Add(new TurnDone(Storage.Key(profile),model,title,stamp,
+                        (Field(row,"conversation_id") as string ?? "") + "/" + turn));
+                }
+                if (String.IsNullOrEmpty(id) || !count.HasValue || count > 1000000000000L) continue;
+                var date = stamp.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                if (!a.Days.TryGetValue(date, out var day)) a.Days[date] = day = new DailyUsage { LoggedOnly=true };
+                var bill = new UsageBill { Parts = parts, At = stamp.ToUnixTimeSeconds(),
+                    Reported = Money.Best(Money.Reported(row,currency),Money.Reported(usage,currency)) };
+                day.AddCall(Storage.Hash(id),new UsageCall { Model = model, Tokens = count.Value, Bill = bill });
+            }
+            foreach (var d in a.Days.Values.Where(day => day.LoggedOnly))
+            {
+                d.Tokens = d.Calls.Values.Sum(c => c.Tokens);
+                d.Requests = d.Calls.Count;
             }
         }
 

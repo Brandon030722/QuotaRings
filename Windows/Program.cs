@@ -12,7 +12,7 @@ using Map = System.Collections.Generic.Dictionary<string, object>;
 
 [assembly: AssemblyTitle("Quota Rings")]
 [assembly: AssemblyProduct("Quota Rings")]
-[assembly: AssemblyVersion("1.6.3.0")]
+[assembly: AssemblyVersion("1.6.5.1")]
 [assembly: System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)]
 
 namespace QuotaRings
@@ -137,9 +137,9 @@ namespace QuotaRings
             if (p.Key() != value || p.Secret.Contains(value)) throw new Exception("Credential protection");
             const string fixture = @"{""current_user"":{""daily_limit"":1000000},""current_date"":""2026-04-14"",
                 ""timezone"":""Asia/Shanghai"",""today_used_tokens"":270000,""today_requests"":3,
-                ""recent_logs"":[{""id"":1,""timestamp"":""2026-04-13T17:00:00Z"",""model"":""Nova"",""status_code"":200,""total_tokens"":105000},
-                {""id"":2,""timestamp"":""2026-04-14T01:04:00+08:00"",""model"":""Atlas"",""status_code"":200,""total_tokens"":80000},
-                {""id"":3,""timestamp"":""2026-04-14T02:30:00+08:00"",""model"":""Nova"",""status_code"":200,""total_tokens"":85000}]}";
+                ""recent_logs"":[{""id"":1,""timestamp"":""2026-04-13T17:00:00Z"",""model"":""Nova"",""status_code"":200,""total_tokens"":105000,""charged_cny"":0.23},
+                {""id"":2,""timestamp"":""2026-04-14T01:04:00+08:00"",""model"":""gpt-5.4"",""status_code"":200,""total_tokens"":80000,""input_tokens"":70000,""output_tokens"":10000},
+                {""id"":3,""timestamp"":""2026-04-14T02:30:00+08:00"",""model"":""Nova"",""status_code"":200,""total_tokens"":85000,""charged_cny"":0.10}]}";
             var sample = Sources.Decode(p, Storage.Json().Deserialize<System.Collections.Generic.Dictionary<string, object>>(fixture));
             var saved = new Archive();
             saved.Apply(sample);
@@ -150,8 +150,15 @@ namespace QuotaRings
             if (saved.Display() != "73%" || day.Calls.Count != 3 || day.Models().Count() != 2 ||
                 day.Models().First().Tokens != 190000 || day.Models().First().Count != 2 || saved.History.Count != 1)
                 throw new Exception("Model history");
+            var prices = RateBook.Load();
+            if (day.Models(prices).First().Spend.Label(2) != "实扣 ¥0.3300" ||
+                day.Models(prices).Last().Spend.Label(1) != "API 估算 $0.3250") throw new Exception("Model costs");
+            prices.Set("Nova",new ModelRate { Currency="USD", Input=1, Output=1, Cached=1, Written=1 });
+            if (RateBook.Load().Override("Nova") == null || day.Models(prices).First().Spend.Label(2) != "实扣 ¥0.3300")
+                throw new Exception("Stored price override");
             ValidateSources(output);
             ValidateStartup();
+            ValidateBubbleOutline();
             var app = new Application();
             var widget = new Widget(true);
             widget.Show();
@@ -159,7 +166,7 @@ namespace QuotaRings
                 saved.Days["2026-04-" + i.ToString("00")] = new DailyUsage { Tokens = (i * 317000) % 1000000 };
             saved.ResetAt = Sources.Now + 14762;
             saved.Reset = DateTime.Now.AddSeconds(14762).ToString("MM-dd HH:mm");
-            foreach (var page in new[] { "widget", "summary", "daily", "day", "trend" })
+            foreach (var page in new[] { "widget", "summary", "daily", "day", "trend", "costs", "bubble" })
             {
                 var window = widget.Preview(saved, page);
                 window.UpdateLayout();
@@ -174,6 +181,28 @@ namespace QuotaRings
             app.Shutdown();
             Directory.Delete(Storage.Folder, true);
             return 0;
+        }
+
+        static void ValidateBubbleOutline()
+        {
+            var edge = new Pen(Brushes.White, 0.75);
+            foreach (bool above in new[] { true, false })
+            foreach (double width in new[] { 198.0, 325.0, 350.0 })
+            foreach (double x in new[] { 25.0, width / 2, width - 25 })
+            {
+                var shape = Widget.BubbleOutline(width, 62, above, x);
+                if (shape.GetFlattenedPathGeometry().Figures.Count != 1)
+                    throw new Exception("Bubble has a separate pointer");
+                for (int dx = -4; dx <= 4; dx++)
+                {
+                    var neck = new Point(x + dx, above ? 54.5 : 7.5);
+                    if (!shape.FillContains(neck) || shape.StrokeContains(edge, neck))
+                        throw new Exception("Stroke across bubble pointer");
+                }
+                var inside = new Point(x, above ? 59.5 : 2.5);
+                if (!shape.FillContains(inside) || Widget.BubbleOutline(width, 62, above, null).FillContains(inside))
+                    throw new Exception("Bubble pointer orientation");
+            }
         }
 
         static void ValidateStartup()

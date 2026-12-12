@@ -47,6 +47,7 @@ namespace QuotaRings
 
         void Go(string destination)
         {
+            detailList = null;
             page = destination;
             DrawDetails();
         }
@@ -74,7 +75,8 @@ namespace QuotaRings
                 back.Margin = new Thickness(0, 0, 8, 0);
                 header.Children.Add(back);
             }
-            var title = page == "day" ? date + " · 模型明细" : page == "daily" ? "网关每日用量" :
+            var title = page == "day" ? date + " · 模型明细" : page == "daily" ? "每日用量" :
+                page == "costs" ? "模型花费 · " + source.Name :
                 page == "trend" ? (a.Unit == "%" ? "剩余额度趋势" : "余额趋势") :
                 page == "models" ? "共用额度的模型" : source.Name;
             header.Children.Add(Label(title, 15, Brushes.White, true));
@@ -101,7 +103,14 @@ namespace QuotaRings
             else if (page == "daily") main.Children.Add(DaysPage(a));
             else if (page == "trend") main.Children.Add(TrendPage(a));
             else if (page == "models") main.Children.Add(ModelsPage(a));
-            else main.Children.Add(Summary(a, source, i));
+            else if (page == "costs") main.Children.Add(CostsPage(a));
+            else
+            {
+                var summary = Summary(a,source,i);
+                summary.Margin = new Thickness(0,0,0,43);
+                main.Children.Add(summary);
+                main.Children.Add(SpendStrip(a));
+            }
             if (offset > 0) detailList?.ScrollToVerticalOffset(offset);
         }
 
@@ -221,16 +230,22 @@ namespace QuotaRings
         FrameworkElement DayPage(DailyUsage day)
         {
             var stack = new DockPanel();
-            var total = Totals("当日合计", day);
+            var total = Totals(day.LoggedOnly ? "已记录" : "当日合计", day);
             DockPanel.SetDock(total, Dock.Top);
             stack.Children.Add(total);
-            var coverage = Label(day.Coverage(), 11.5, day.Local || day.Calls.Count != day.Requests ||
+            var sumPrice = new Spend();
+            foreach (var call in day.Calls.Values) sumPrice.Add(prices.Resolve(call));
+            bool partial = day.LoggedOnly || day.Tokens != day.Calls.Values.Sum(c => c.Tokens) || (day.Requests.HasValue && day.Requests != day.Calls.Count);
+            var cost = Label(day.Reported?.Label() ?? sumPrice.Label(day.Calls.Count,partial,true),12,Brushes.White,true);
+            DockPanel.SetDock(cost,Dock.Top);
+            stack.Children.Add(cost);
+            var coverage = Label(day.Coverage(), 11.5, day.LoggedOnly || day.Local || day.Calls.Count != day.Requests ||
                 day.Calls.Values.Sum(c => c.Tokens) != day.Tokens ? Brushes.Orange : Mint);
             DockPanel.SetDock(coverage, Dock.Bottom);
             stack.Children.Add(coverage);
             var list = new StackPanel();
             long sum = Math.Max(1, day.Calls.Values.Sum(c => c.Tokens));
-            foreach (var m in day.Models())
+            foreach (var m in day.Models(prices))
             {
                 var row = new DockPanel { Margin = new Thickness(0, 6, 0, 4) };
                 var count = Label($"{m.Count:N0} 次", 12, Brushes.White);
@@ -239,6 +254,7 @@ namespace QuotaRings
                 var name = Label(m.Name, 12, Brushes.White, true);
                 name.ToolTip = m.Name;
                 row.Children.Add(name); list.Children.Add(row);
+                list.Children.Add(Paragraph(m.Spend.Label(m.Count),11,Muted));
                 var meter = new Grid { Height = 3, Background = White(22) };
                 meter.Children.Add(new Border { Background = Mint, HorizontalAlignment = HorizontalAlignment.Left,
                     Width = 307.0 * m.Tokens / sum, CornerRadius = new CornerRadius(2) });
@@ -299,8 +315,18 @@ namespace QuotaRings
             values[3] = sample;
             hovering = -1;
             if (destination == "widget") { Draw(); return this; }
+            if (destination == "bubble")
+            {
+                Enqueue(new TurnDone("codex","gpt-5.4","整理本周各平台全部额度和费用并生成报告",DateTimeOffset.Now,"demo"));
+                if (!bubble.IsVisible || bubble.IsActive || bubble.IsHitTestVisible) throw new Exception("Bubble stole focus");
+                return bubble;
+            }
             selected = 3; date = "2026-04-14"; page = destination;
+            string today = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            bool tempDay = !sample.Days.ContainsKey(today) && (page == "summary" || page == "costs");
+            if (tempDay) sample.Days[today] = sample.Days[date];
             DrawDetails();
+            if (tempDay) sample.Days.Remove(today);
             inspector.Show(); inspector.UpdateLayout();
             return inspector;
         }

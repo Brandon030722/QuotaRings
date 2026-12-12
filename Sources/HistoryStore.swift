@@ -42,6 +42,13 @@ final class HistoryStore {
                 PRIMARY KEY (source, series, day, local, fingerprint)
             ) WITHOUT ROWID;
             """)
+        for (table, name) in [("daily", "reported"), ("usage_events", "bill")] {
+            var exists = false
+            try query("PRAGMA table_info(\(table))", []) { stmt in
+                if String(cString: sqlite3_column_text(stmt, 1)) == name { exists = true }
+            }
+            if !exists { try exec("ALTER TABLE \(table) ADD COLUMN \(name) TEXT") }
+        }
     }
 
     deinit { sqlite3_close(db) }
@@ -71,6 +78,54 @@ final class HistoryStore {
         let balances: [Balance]
     }
 
+    private func encode<T: Encodable>(_ value: T?) throws -> String {
+        guard let value else { return "" }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return String(decoding: try encoder.encode(value), as: UTF8.self)
+    }
+
+    private func decode<T: Decodable>(_ type: T.Type, _ stmt: OpaquePointer, _ i: Int32) -> T? {
+        guard let raw = sqlite3_column_text(stmt, i) else { return nil }
+        return try? JSONDecoder().decode(type, from: Data(String(cString: raw).utf8))
+    }
+
+    private func insertEvents(_ key: String, _ series: String, _ events: [UsageEvent]) throws {
+        for event in events {
+            let identifiers = [key, series, event.day, event.local ? "1" : "0", event.fingerprint]
+            var bill = event.bill
+            if key.hasPrefix("gateway.") || key == Source.claude.rawValue {
+                try query("""
+                    SELECT model,tokens,bill FROM usage_events WHERE source=? AND series=? AND day=? AND local=? AND fingerprint=?
+                    """, identifiers) { stmt in
+                    guard String(cString: sqlite3_column_text(stmt, 0)) == event.model else { return }
+                    bill = UsageBill.merged(event.bill, with: decode(UsageBill.self,stmt,2),
+                                            sameTokens: Int(sqlite3_column_int64(stmt,1)) == event.tokens)
+                }
+            }
+            try query("""
+                INSERT INTO usage_events(source,series,day,local,fingerprint,model,tokens,bill)
+                VALUES(?,?,?,?,?,?,?,NULLIF(?,''))
+                ON CONFLICT(source,series,day,local,fingerprint) DO UPDATE SET
+                model=excluded.model,tokens=excluded.tokens,bill=excluded.bill
+                WHERE model<>excluded.model OR tokens<>excluded.tokens OR (excluded.bill IS NOT NULL AND bill IS NOT excluded.bill)
+                """, identifiers + [event.model, String(event.tokens), try encode(bill)])
+        }
+    }
+
+    func saveSessions(_ source: Source, series: String, events: [UsageEvent]) throws -> Bool {
+        let before = sqlite3_total_changes64(db)
+        try exec("BEGIN IMMEDIATE")
+        do {
+            try insertEvents(source.rawValue, series, events)
+            try exec("COMMIT")
+            return sqlite3_total_changes64(db) != before
+        } catch {
+            try? exec("ROLLBACK")
+            throw error
+        }
+    }
+
     func save(_ reading: Reading, series: String, values: [String: Double], days: [UsageDay],
               events: [UsageEvent]) throws {
         let key = reading.source.rawValue
@@ -84,21 +139,13 @@ final class HistoryStore {
             }
             for day in days {
                 try query("""
-                    INSERT INTO daily VALUES(?,?,?,?,NULLIF(?,''),?)
+                    INSERT INTO daily(source,series,day,tokens,requests,stamp,reported) VALUES(?,?,?,?,NULLIF(?,''),?,NULLIF(?,''))
                     ON CONFLICT(source,series,day) DO UPDATE SET
-                    tokens=excluded.tokens, requests=excluded.requests, stamp=excluded.stamp
+                    tokens=excluded.tokens, requests=excluded.requests, stamp=excluded.stamp,reported=excluded.reported
                     WHERE excluded.stamp >= daily.stamp
-                    """, [key, series, day.date, String(day.tokens), day.requests.map(String.init) ?? "", stamp])
+                    """, [key, series, day.date, String(day.tokens), day.requests.map(String.init) ?? "", stamp, try encode(day.reported)])
             }
-            for event in events {
-                try query("""
-                    INSERT INTO usage_events VALUES(?,?,?,?,?,?,?)
-                    ON CONFLICT(source,series,day,local,fingerprint) DO UPDATE SET
-                    model=excluded.model, tokens=excluded.tokens
-                    WHERE model<>excluded.model OR tokens<>excluded.tokens
-                    """, [key, series, event.day, event.local ? "1" : "0", event.fingerprint,
-                          event.model, String(event.tokens)])
-            }
+            try insertEvents(key, series, events)
             try query("""
                 INSERT INTO latest VALUES(?,?,?,?)
                 ON CONFLICT(source) DO UPDATE SET
@@ -141,33 +188,42 @@ final class HistoryStore {
 
     func days(_ id: Source, _ group: String) throws -> [UsageDay] {
         var days: [UsageDay] = []
-        try query("SELECT day,tokens,requests FROM daily WHERE source=? AND series=? ORDER BY day DESC LIMIT 30",
+        try query("SELECT day,tokens,requests,reported FROM daily WHERE source=? AND series=? ORDER BY day DESC LIMIT 30",
                   [id.rawValue, group]) { stmt in
             let requests = sqlite3_column_type(stmt, 2) == SQLITE_NULL ? nil : Int(sqlite3_column_int64(stmt, 2))
             days.append(UsageDay(date: String(cString: sqlite3_column_text(stmt, 0)),
-                                 tokens: Int(sqlite3_column_int64(stmt, 1)), requests: requests))
+                                 tokens: Int(sqlite3_column_int64(stmt, 1)), requests: requests, reported: decode(Money.self,stmt,3)))
         }
         return days.reversed()
     }
 
-    func breakdowns(_ id: Source, _ group: String) throws -> [String: DayBreakdown] {
-        var result = [String: DayBreakdown]()
+    func breakdowns(_ id: Source, _ group: String, rates: RateBook) throws -> [String: DayBreakdown] {
+        var rows = [String: [String: ModelUsage]](), proxy = [String: Bool]()
         try query("""
-            SELECT day,local,model,SUM(tokens),COUNT(*) FROM usage_events
+            SELECT day,local,model,tokens,bill FROM usage_events
             WHERE source=?1 AND series=?2 AND day IN (
-                SELECT day FROM daily WHERE source=?1 AND series=?2 ORDER BY day DESC LIMIT 30
+                SELECT DISTINCT day FROM usage_events WHERE source=?1 AND series=?2 ORDER BY day DESC LIMIT 30
             )
-            GROUP BY day,local,model ORDER BY day,local,SUM(tokens) DESC,model
+            ORDER BY day,local
             """, [id.rawValue, group]) { stmt in
             let day = String(cString: sqlite3_column_text(stmt, 0))
             let local = sqlite3_column_int(stmt, 1) != 0
             // The proxy and the gateway may observe the same call under different IDs.
-            if local && result[day]?.local == false { return }
-            let row = ModelUsage(model: String(cString: sqlite3_column_text(stmt, 2)),
-                                 tokens: Int(sqlite3_column_int64(stmt, 3)), requests: Int(sqlite3_column_int64(stmt, 4)))
-            result[day, default: DayBreakdown(local: local)].rows.append(row)
+            if local && proxy[day] == false { return }
+            proxy[day] = local
+            let model = String(cString: sqlite3_column_text(stmt, 2))
+            let tokens = Int(sqlite3_column_int64(stmt, 3))
+            let bill = decode(UsageBill.self, stmt, 4)
+            var row = rows[day]?[model] ?? ModelUsage(model: model, tokens: 0, requests: 0)
+            row.requests += 1
+            row.tokens += tokens
+            row.spend.add(rates.resolve(model, tokens: tokens, bill: bill), bill?.parts)
+            rows[day, default: [:]][model] = row
         }
-        return result
+        return Dictionary(uniqueKeysWithValues: rows.map { day, entries in
+            let list = entries.values.sorted { $0.tokens == $1.tokens ? $0.model < $1.model : $0.tokens > $1.tokens }
+            return (day, DayBreakdown(rows: list, local: proxy[day] ?? false, sessions: !id.isGateway))
+        })
     }
 
     func forgetSnapshot(_ id: Source) throws {

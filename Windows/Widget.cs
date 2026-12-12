@@ -16,13 +16,14 @@ namespace QuotaRings
     public class Appearance
     {
         public bool Compact, Top, Follow;
+        public string Bubbles;
         public double? Left, TopEdge;
     }
 
     partial class Widget : Window
     {
         readonly Canvas card = new Canvas { Background = Brushes.Transparent };
-        readonly Window inspector = new Window { Width = 366, Height = 268, ShowInTaskbar = false, Title = "Quota Rings · 详情" };
+        readonly Window inspector = new Window { Width = 366, Height = 320, ShowInTaskbar = false, Title = "Quota Rings · 详情" };
         readonly Grid sheet = new Grid { Margin = new Thickness(19, 16, 19, 13) };
         readonly Profile[] slots;
         readonly Archive[] values = new Archive[4];
@@ -43,8 +44,10 @@ namespace QuotaRings
         public Widget(bool demo)
         {
             this.demo = demo;
+            prices = demo ? new RateBook() : RateBook.Load();
             Title = "Quota Rings";
             options = demo ? new Appearance() : Storage.Load("appearance", new Appearance());
+            Antigravity.ShowNames = Mode == BubbleMode.Title;
             Topmost = options.Top;
             SetDimensions();
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -76,7 +79,7 @@ namespace QuotaRings
                 if (!demo) { SaveView(); Tick(); timer.Start(); }
             };
             LocationChanged += delegate { Reposition(); };
-            Closed += delegate { timer.Stop(); hold.Stop(); };
+            Closed += delegate { timer.Stop(); hold.Stop(); bubbleTimer.Stop(); };
             inspector.Closing += (sender, e) => {
                 if (!IsVisible || !inspector.IsVisible) return;
                 e.Cancel = true;
@@ -270,9 +273,8 @@ namespace QuotaRings
             DrawDetails();
         }
 
-        void Reposition()
+        Rect WorkArea()
         {
-            if (selected < 0 || !IsLoaded) return;
             var area = SystemParameters.WorkArea;
             var source = PresentationSource.FromVisual(this);
             if (source?.CompositionTarget != null)
@@ -282,10 +284,19 @@ namespace QuotaRings
                 var scale = source.CompositionTarget.TransformFromDevice;
                 area = new Rect(scale.Transform(new Point(work.Left, work.Top)), scale.Transform(new Point(work.Right, work.Bottom)));
             }
+            return area;
+        }
+
+        void Reposition()
+        {
+            if (!IsLoaded) return;
+            if (selected < 0) { PositionBubble(); return; }
+            var area = WorkArea();
             var x = Left + Center(Array.IndexOf(order, selected)) - inspector.Width / 2;
             inspector.Left = Math.Max(area.Left + 10, Math.Min(x, area.Right - inspector.Width - 10));
             inspector.Top = Top + Height + 10 + inspector.Height < area.Bottom ?
                 Top + Height + 10 : Math.Max(area.Top, Top - 10 - inspector.Height);
+            PositionBubble();
         }
 
         void SelectSlot(int index)
@@ -301,6 +312,7 @@ namespace QuotaRings
                 inspector.Show();
                 inspector.Activate();
             }
+            PositionBubble();
         }
 
         void SetPeriod(int index, string name)
@@ -336,6 +348,7 @@ namespace QuotaRings
             add(ClaudeStatus.Connected() ? "断开 Claude Code 状态栏…" : "连接 Claude Code 状态栏…", ConnectClaude, false);
             add("立即刷新", () => { Array.Clear(next, 0, 4); Tick(); }, false);
             add("最近使用的模型排在首位", () => { options.Follow = !options.Follow; SaveView(); Follow(); Draw(); }, options.Follow);
+            menu.Items.Add(BubbleMenu());
             add("保持置顶", () => { options.Top = Topmost = !Topmost; inspector.Topmost = pinned || Topmost; SaveView(); }, options.Top);
             add("加宽四环", () => { options.Compact = !options.Compact; SetDimensions(); SaveView(); Draw(); Reposition(); }, !options.Compact);
             menu.Items.Add(StartupMenuItem());
@@ -450,6 +463,8 @@ namespace QuotaRings
 
         void Tick()
         {
+            if (!scanning && Sources.Now >= nextScan) { nextScan = Sources.Now + 2; ScanConversations(); }
+            while (Antigravity.Pending.TryDequeue(out var item)) ApplyConversations(item);
             if (!checkingSwitch && Sources.Now % 3 == 0) PollSwitch();
             for (int i = 0; i < 4; i++)
                 if (slots[i] != null && Sources.Now >= next[i]) Refresh(i);
@@ -474,6 +489,8 @@ namespace QuotaRings
                     SaveView();
                 }
                 var history = values[index];
+                foreach (var turn in completions.Take(sample.CompletedTurns)) Enqueue(turn);
+                sample.CompletedTurns.Clear();
                 if (profile.SwitchId != null && proxyStamp > sample.Activity && profile.SwitchId == proxyId)
                 {
                     sample.Model = proxyModel;
@@ -491,7 +508,7 @@ namespace QuotaRings
                 if (changed) Storage.Save(Storage.Key(profile), history);
                 notices[index] = null;
                 int interval = profile.Icon() == "claude" || profile.Icon() == "codex" ? 2 :
-                    profile.Local ? 8 : Sources.Now - sample.Activity < 120 ? 10 : 45;
+                    profile.Local ? (Sources.Now - sample.Activity < 90 ? 4 : 15) : Sources.Now - sample.Activity < 120 ? 10 : 45;
                 next[index] = Sources.Now + interval;
             }
             catch (Exception e)

@@ -115,6 +115,8 @@ struct Reading: Equatable {
     var daily: [UsageDay] = []
     var gatewayModel: Activity?
     var usageEvents: [UsageEvent] = []
+    var usageZone: String?
+    var completedTurns: [TurnDone] = []
 
     var metric: String? { primary?.name ?? balances.first.map { "balance." + $0.currency } }
 

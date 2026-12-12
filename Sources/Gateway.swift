@@ -2,7 +2,7 @@ import Foundation
 import CryptoKit
 import SQLite3
 
-private func eventHash(_ id: String) -> String {
+func eventHash(_ id: String) -> String {
     SHA256.hash(data: Data(id.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
 }
 
@@ -113,13 +113,20 @@ struct SwitchGateway: Identifiable {
         var stmt: OpaquePointer?
         defer { sqlite3_finalize(stmt); sqlite3_close(db) }
         guard sqlite3_open_v2(file.path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK else { return [] }
-        let sql = """
-            SELECT request_id, created_at, model, input_tokens + output_tokens FROM proxy_request_logs
+        let base = """
+            SELECT request_id, created_at, model, input_tokens + output_tokens, input_tokens, output_tokens
+            """
+        let conditions = """
+             FROM proxy_request_logs
             WHERE provider_id=? AND app_type='codex' AND data_source='proxy' AND created_at>=?
               AND status_code BETWEEN 200 AND 299 AND request_id IS NOT NULL AND model IS NOT NULL
               AND input_tokens>=0 AND output_tokens>=0 ORDER BY created_at, request_id
             """
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return [] }
+        let full = base + ",cache_read_tokens,cache_creation_tokens,input_token_semantics,total_cost_usd" + conditions
+        if sqlite3_prepare_v2(db, full, -1, &stmt, nil) != SQLITE_OK {
+            guard sqlite3_prepare_v2(db, base + conditions, -1, &stmt, nil) == SQLITE_OK else { return [] }
+        }
+        guard let stmt else { return [] }
         sqlite3_bind_text(stmt, 1, provider, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
         sqlite3_bind_double(stmt, 2, start.timeIntervalSince1970)
         var events = [UsageEvent]()
@@ -129,7 +136,16 @@ struct SwitchGateway: Identifiable {
             let request = String(cString: sqlite3_column_text(stmt, 0))
             let tokens = Int(sqlite3_column_int64(stmt, 3))
             guard !request.isEmpty, (0...1_000_000_000_000).contains(tokens) else { continue }
-            events.append(UsageEvent(fingerprint: eventHash(request), day: day, model: model, tokens: tokens, local: true))
+            let extended = sqlite3_column_count(stmt) >= 10
+            let hits = extended ? sqlite3_column_int64(stmt, 6) : 0
+            let writes = extended ? sqlite3_column_int64(stmt, 7) : 0
+            let usage: Object = ["input_tokens":sqlite3_column_int64(stmt, 4), "output_tokens":sqlite3_column_int64(stmt, 5),
+                                 "cached_tokens": hits, "cache_creation_tokens": writes]
+            let parts = TokenParts.read(usage, inclusive: !extended || sqlite3_column_int(stmt, 8) != 2)
+            let cost = extended ? sqlite3_column_double(stmt, 9) : 0
+            let quote = cost > 0 && cost.isFinite ? Money(value: cost, currency: "USD", origin: .proxy) : nil
+            let bill = UsageBill(parts: parts, reported: quote, at: Int(sqlite3_column_int64(stmt, 1)))
+            events.append(UsageEvent(fingerprint: eventHash(request), day: day, model: model, tokens: parts?.total ?? tokens, local: true, bill: bill.available))
         }
         return events
     }
@@ -238,6 +254,14 @@ enum GatewayAPI {
     }
 
     static func decode(_ obj: Object, profile: GatewayProfile) throws -> Reading {
+        var result = try quota(obj, profile: profile)
+        if obj["recent_logs"] != nil || obj["daily_summaries"] != nil || obj["today_used_tokens"] != nil {
+            attachUsage(obj, profile: profile, to: &result)
+        }
+        return result
+    }
+
+    private static func quota(_ obj: Object, profile: GatewayProfile) throws -> Reading {
         let source = profile.source
         func wallet(_ amount: Double, _ unit: String, total: Double? = nil) throws -> Reading {
             guard amount.isFinite else { throw GatewayError.schema }
@@ -306,27 +330,60 @@ enum GatewayAPI {
             meters.append(try meter(label, used: used, total: total, reset: reset))
         }
         guard !meters.isEmpty else { throw GatewayError.noQuota }
+        let channels = obj["gemini_enabled"] as? Bool == true ? ["allowed_models", "gemini_allowed_models"] : ["allowed_models"]
+        let models = Set(channels.flatMap { (obj[$0] as? [String] ?? []).compactMap(modelName) }).sorted()
+        return Reading(source: source, meters: meters, models: models, note: "网关账户共用")
+    }
+
+    // Optional usage logs work for a custom balance/percentage endpoint as well as a daily-limit profile.
+    private static func attachUsage(_ obj: Object, profile: GatewayProfile, to result: inout Reading) {
+        let source = profile.source
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd"
+        format.isLenient = false
+        let zone = (obj["timezone"] as? String).flatMap(TimeZone.init(identifier:))
+        format.timeZone = zone ?? TimeZone.current
+        // This gateway schema labels its unqualified "cost" field in yuan. Other
+        // gateways must declare their unit explicitly; credit is not a currency.
+        let currency = (obj["currency"] ?? obj["cost_currency"]) as? String ??
+            (obj["bailian_daily_summaries"] != nil && obj["today_credit"] != nil ? "CNY" : nil)
         var days: [String: UsageDay] = [:]
         for item in obj["daily_summaries"] as? [Object] ?? [] {
             guard let name = item["date"] as? String, name.count == 10, format.date(from: name) != nil,
                   let count = item["total_tokens"] as? Int, count >= 0 else { continue }
-            days[name] = UsageDay(date: name, tokens: count, requests: item["request_count"] as? Int)
+            days[name] = UsageDay(date: name, tokens: count, requests: item["request_count"] as? Int,
+                                  reported: Money.reported(item, currency: currency))
         }
         if let today = obj["current_date"] as? String, today.count == 10, format.date(from: today) != nil,
            let count = obj["today_used_tokens"] as? Int, count >= 0 {
-            days[today] = UsageDay(date: today, tokens: count, requests: obj["today_requests"] as? Int)
+            let amount = Money.reported(["cost": obj["today_cost"] ?? NSNull()], currency: currency)
+            days[today] = UsageDay(date: today, tokens: count, requests: obj["today_requests"] as? Int,
+                                   reported: amount).enriched(by: days[today])
         }
-        let channels = obj["gemini_enabled"] as? Bool == true ? ["allowed_models", "gemini_allowed_models"] : ["allowed_models"]
-        let models = Set(channels.flatMap { (obj[$0] as? [String] ?? []).compactMap(modelName) }).sorted()
         var events = [UsageEvent]()
         let activity = (obj["recent_logs"] as? [Object] ?? []).compactMap { item -> Activity? in
             guard let model = modelName(item["model"]), let stamp = date(item["timestamp"]),
                   let status = item["status_code"] as? Int, (200...299).contains(status) else { return nil }
             let request = (item["id"] as? String) ?? (item["id"] as? Int).map(String.init)
-            if let request, !request.isEmpty, let count = item["total_tokens"] as? Int,
-               (0...1_000_000_000_000).contains(count) {
+            // HTTP 200 alone says nothing about the conversation. Require a stable terminal turn ID.
+            if let turn = item["turn_id"] as? String, !turn.isEmpty,
+               item["turn_status"] as? String == "completed", item["is_subagent"] as? Bool != true,
+               item["error"] == nil || item["error"] is NSNull {
+                let conversation = item["conversation_id"] as? String ?? ""
+                let title = BubbleMode.current == .title ? item["conversation_title"] as? String : nil
+                result.completedTurns.append(TurnDone(source, model, title, stamp, conversation + "/" + turn))
+            }
+            let usage = item["usage"] as? Object ?? item
+            let parts = TokenParts.read(usage)
+            let reported = Money.best(Money.reported(item, currency: currency), previous: Money.reported(usage, currency:currency))
+            let rawTotal = item["total_tokens"] ?? usage["total_tokens"]
+            let count = rawTotal == nil ? parts?.total : TokenParts.count(rawTotal)
+            if let request, !request.isEmpty, let count {
+                let bill = UsageBill(parts: parts, reported: reported,
+                                     at: Int(stamp.timeIntervalSince1970))
                 events.append(UsageEvent(fingerprint: eventHash(request), day: format.string(from: stamp),
-                                         model: model, tokens: count))
+                                         model: model, tokens: count, bill: bill.available))
             }
             return Activity(model: model, time: stamp, source: source)
         }.max { $0.time < $1.time }
@@ -334,7 +391,9 @@ enum GatewayAPI {
             let missing = Set(days.values.filter { $0.tokens > 0 }.map(\.date)).subtracting(events.map(\.day))
             events += SwitchGateway.localUsage(provider: provider, dates: missing, formatter: format)
         }
-        return Reading(source: source, meters: meters, models: models, note: "网关账户共用",
-                       daily: days.values.sorted { $0.date < $1.date }, gatewayModel: activity, usageEvents: events)
+        result.daily = days.values.sorted { $0.date < $1.date }
+        result.usageEvents = events
+        result.gatewayModel = activity
+        result.usageZone = zone?.identifier
     }
 }

@@ -29,6 +29,7 @@ struct Checks {
     static func main() async throws {
         checkDesktopFocus()
         try UpdateChecks.run()
+        try await DesktopChecks.run()
         let fixture: Object = ["primary": ["used_percent": 9, "window_minutes": 10080],
                                "secondary": ["used_percent": 2, "window_minutes": 300]]
         let codex = Reading(source: .codex, meters: Decode.codex(fixture))

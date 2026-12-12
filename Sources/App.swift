@@ -15,6 +15,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var status: NSStatusItem!
     private var focusTimer: Timer?
     private var current: [Source] = []
+    private lazy var bubbles = CompletionBubble(host: panel, locate: { [weak self] source in
+        guard let self, let index = self.current.firstIndex(of: source) else { return nil }
+        return self.anchor(index)
+    }, avoiding: { [weak self] in self?.inspector.visibleFrame })
     private var sources: [Source] {
         let stored = defaults.stringArray(forKey: "slots")?.compactMap(Source.init(rawValue:)) ?? []
         var result: [Source]
@@ -73,7 +77,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else { restorePosition() }
         card.didMove = { [weak self] in self?.constrain() }
         card.moving = { [weak self] in self?.positionDetails() }
-        inspector.onDismiss = { [weak self] in self?.card.selected = nil }
+        inspector.onDismiss = { [weak self] in self?.card.selected = nil; self?.bubbles.reposition() }
         card.cycle = { [weak self] index, direction in self?.cycleWindow(index, direction) ?? false }
         card.exchange = { [weak self] from, to in
             guard let self, self.current.indices.contains(from), self.current.indices.contains(to) else { return }
@@ -93,6 +97,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSMenu.popUpContextMenu(menu, with: event, for: self.card)
         }
         monitor.onChange = { [weak self] in self?.render() }
+        monitor.onFinished = { [weak self] turn in self?.bubbles.enqueue(turn) }
+        bubbles.preview = { [weak self] in
+            let id = self?.inspector.source ?? self?.current.first ?? .codex
+            return TurnDone(id, self?.monitor.activities[id]?.model ?? id.name, "示例 · 整理今日用量", Date(), UUID().uuidString)
+        }
         observeDesktopFocus()
         render()
         panel.orderFrontRegardless()
@@ -256,7 +265,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                           message: monitor.messages[id] ?? (waiting ? "等待 Claude Code 会话上报" : nil),
                           updating: monitor.isRefreshing(id), automatic: automatic,
                           history: display?.metric.map { monitor.history.points(for: id, window: $0, hours: 720) } ?? [],
-                          daily: monitor.history.days[id] ?? [], breakdowns: monitor.history.breakdowns[id] ?? [:])
+                          daily: monitor.history.days[id] ?? [], breakdowns: monitor.history.breakdowns[id] ?? [:],
+                          customRates: monitor.history.rates.custom)
     }
 
     private func anchor(_ index: Int) -> CGFloat {
@@ -264,6 +274,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func positionDetails() {
+        defer { bubbles.reposition() }
         guard let id = inspector.source else { return }
         guard let index = current.firstIndex(of: id) else { inspector.hide(); return }
         card.selected = index
@@ -273,6 +284,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func showDetails(for id: Source) {
         guard inspector.source != id, let index = current.firstIndex(of: id) else { inspector.hide(); return }
         let model = DetailModel(detailData(id))
+        model.setRate = { [weak self] name, rate in self?.monitor.setRate(rate, for: name) }
         model.reload = { [weak self] in self?.monitor.refresh(id) }
         model.select = { [weak self] name in self?.setWindow(name, for: id) }
         model.configure = { [weak self] in
@@ -297,6 +309,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         card.selected = index
         inspector.show(model, beside: panel, anchor: anchor(index))
+        bubbles.reposition()
     }
 
     func render() {
@@ -309,8 +322,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                             hint: hint, period: value?.primary?.name, reset: value?.primary?.reset)
         }
         card.update(slots)
+        if previous != current { positionDetails() }
         if let id = inspector.source {
-            if previous != current { positionDetails() }
             inspector.update(detailData(id))
         }
         status.button?.toolTip = slots.map { "\($0.source.name)  \($0.text ?? "—")" }.joined(separator: "\n")
@@ -402,6 +415,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(menu, "在访达中显示历史数据库", #selector(showHistory))
         add(menu, "立即刷新", #selector(refresh))
         add(menu, "最近使用的模型排在首位", #selector(follow), checked: defaults.bool(forKey: "follow"))
+        add(menu, "任务完成气泡").submenu = bubbles.menu()
         let display = branch(menu, "桌面显示")
         add(display, "保持置顶", #selector(toggleLevel), checked: defaults.bool(forKey: "float"))
         for layout in CardLayout.allCases {
@@ -558,7 +572,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private func reveal() { constrain(); panel.orderFrontRegardless() }
     @objc private func toggleVisible() {
-        if panel.isVisible { inspector.hide(); panel.orderOut(nil) } else { reveal() }
+        if panel.isVisible { bubbles.clear(); inspector.hide(); panel.orderOut(nil) } else { reveal() }
     }
 
     private func alert(_ title: String, info: String) -> NSAlert {

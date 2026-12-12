@@ -12,6 +12,8 @@ struct DetailData: Equatable {
     var history: [QuotaPoint] = []
     var daily: [UsageDay] = []
     var breakdowns: [String: DayBreakdown] = [:]
+    var customRates: [String: ModelRate] = [:]
+    var today: String { UsageDates.key(zone: reading?.usageZone.flatMap(TimeZone.init(identifier:)) ?? .current) }
 }
 
 // Keep the panel and SwiftUI state alive while new samples arrive or the desktop card moves.
@@ -25,6 +27,7 @@ final class DetailModel: ObservableObject {
     var configure: () -> Void = {}
     var addGateway: () -> Void = {}
     var replace: (Source) -> Void = { _ in }
+    var setRate: (String, ModelRate?) -> Void = { _,_ in }
 
     init(_ data: DetailData) { self.data = data }
 }
@@ -43,10 +46,11 @@ final class DetailPanel {
     private var monitors: [Any] = []
     var source: Source? { panel.isVisible ? model?.data.source : nil }
     var isPinned: Bool { model?.pinned == true }
+    var visibleFrame: NSRect? { panel.isVisible ? panel.frame : nil }
     var onDismiss: (() -> Void)?
 
     init() {
-        let frame = NSRect(x: 0, y: 0, width: 366, height: 268)
+        let frame = NSRect(x: 0, y: 0, width: 366, height: 320)
         panel = InspectorWindow(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
         panel.title = "Quota Rings · 详情"
@@ -155,7 +159,8 @@ struct DetailView: View {
     @State private var absoluteTime = false
     @State private var page: Page = .summary
     @State private var hoveredButton: String?
-    private enum Page: Equatable { case summary, models, trend, daily, day(String) }
+    @State private var range = 1
+    private enum Page: Equatable { case summary, models, trend, daily, day(String), costs, editRate(String) }
     private let quiet = Color.white.opacity(0.68)
     private let green = Color(red: 0.31, green: 0.90, blue: 0.55)
 
@@ -164,7 +169,17 @@ struct DetailView: View {
             header
             Spacer(minLength: 0)
             switch page {
-            case .summary: summary
+            case .summary:
+                summary
+                Spacer(minLength: 6)
+                SpendStrip(data: data) { range = 1; page = .costs }
+            case .costs:
+                SpendView(data: data, range: $range) { page = .editRate($0) }
+            case .editRate(let name):
+                RateEditor(name: name, custom: data.customRates[name.lowercased()]) { value in
+                    model.setRate(name, value)
+                    page = .costs
+                }.id(name)
             case .models: modelList
             case .trend: TrendView(points: data.history, name: selected?.name ?? "余额", balance: reading?.balances.first)
             case .daily: DailyView(days: data.daily) { page = .day($0) }
@@ -180,7 +195,7 @@ struct DetailView: View {
             footer.padding(.top, 10)
         }
         .padding(.horizontal, 19).padding(.top, 16).padding(.bottom, 13)
-        .frame(width: 366, height: 268)
+        .frame(width: 366, height: 320)
         .foregroundStyle(.white)
         .background(LinearGradient(colors: [Color(white: 0.12).opacity(0.62), Color(white: 0.075).opacity(0.72)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing))
@@ -191,7 +206,7 @@ struct DetailView: View {
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: page)
         .onChange(of: data.source) { _, _ in page = .summary; showingUsed = false }
-        .onChange(of: reading?.metric == nil) { _, missing in if missing { page = .summary } }
+        .onChange(of: reading?.metric == nil) { _, missing in if missing && page == .trend { page = .summary } }
     }
 
     private func icon(_ symbol: String, _ title: String, active: Bool = false, action: @escaping () -> Void) -> some View {
@@ -211,7 +226,9 @@ struct DetailView: View {
         case .summary: return data.source.name
         case .models: return data.source == .codex ? "其他额度组" : "共用额度的模型"
         case .trend: return reading?.balances.first == nil ? "剩余额度趋势" : "余额趋势"
-        case .daily: return "网关每日用量"
+        case .daily: return "每日用量"
+        case .costs: return "模型花费 · " + data.source.name
+        case .editRate: return "自定义单价"
         case .day(let date): return date + " · 模型明细"
         }
     }
@@ -220,6 +237,8 @@ struct DetailView: View {
         HStack(spacing: 8) {
             if case .day = page {
                 icon("chevron.left", "返回每日用量") { page = .daily }
+            } else if case .editRate = page {
+                icon("chevron.left", "返回模型花费") { page = .costs }
             } else if page != .summary { icon("chevron.left", "返回额度") { page = .summary } }
             Text(pageTitle)
                 .font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.84)
