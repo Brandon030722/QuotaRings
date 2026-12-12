@@ -75,6 +75,10 @@ final class GlassCard: NSView, NSViewToolTipOwner {
     var didMove: (() -> Void)?
     var moving: (() -> Void)?
     var selected: Int? { didSet { drawing.selected = selected } }
+    var desktopDimmed: Bool {
+        get { drawing.desktopDimmed }
+        set { drawing.desktopDimmed = newValue }
+    }
 
     private static func makeGlass() -> NSView {
         #if compiler(>=6.2)
@@ -280,6 +284,15 @@ private final class RingDrawing: NSView {
     var selected: Int? { didSet { needsDisplay = true } }
     var comparing = false { didSet { needsDisplay = true } }
     private var focused: Int?
+    var desktopDimmed = false {
+        didSet {
+            guard oldValue != desktopDimmed else { return }
+            if slots.isEmpty { dimAmount = desktopDimmed ? 1 : 0 }
+            else { animate() }
+        }
+    }
+    private var dimAmount: CGFloat = 0
+    private var foregroundAlpha: CGFloat { 0.85 - 0.20 * dimAmount }
     private var lift = [CGFloat](repeating: 0, count: 4)
     private var levels = [CGFloat](repeating: 0, count: 4)
     private var animator: Timer?
@@ -336,6 +349,7 @@ private final class RingDrawing: NSView {
             changing = true
             return value + (goal - value) * (1 - exp(-speed * dt))
         }
+        dimAmount = tween(dimAmount, to: desktopDimmed ? 1 : 0, speed: 21)
         for i in slots.indices {
             lift[i] = tween(lift[i], to: i == focused ? 1 : 0, speed: 23)
             levels[i] = tween(levels[i], to: slots[i].fraction ?? 0, speed: 14)
@@ -406,7 +420,7 @@ private final class RingDrawing: NSView {
             }
             ctx.setLineWidth(style == .standard ? 3.75 : 3.9)
             ctx.setLineCap(.round)
-            ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.115 + 0.13 * hover).cgColor)
+            ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.115 - 0.025 * dimAmount + 0.13 * hover).cgColor)
             ctx.strokeEllipse(in: circle)
             guard idx < slots.count, slots[idx].fraction != nil, let text = slots[idx].text else {
                 if hover > 0.01 && !comparing {
@@ -424,27 +438,19 @@ private final class RingDrawing: NSView {
             let slot = slots[idx]
             ctx.saveGState()
             if slot.dim { ctx.setAlpha(0.5) }
-            let green = NSColor(srgbRed: 48/255, green: 209/255, blue: 88/255, alpha: 1)
-            let color = fraction > 0.2 ? green : (fraction > 0.1 ? NSColor.systemYellow : NSColor.systemRed)
-            if hover > 0.01 { ctx.setShadow(offset: .zero, blur: 5, color: color.withAlphaComponent(0.4 * hover).cgColor) }
-            ctx.setStrokeColor(color.cgColor)
-            if fraction >= 1 {
-                ctx.strokeEllipse(in: circle)
-            } else if fraction > 0 {
-                ctx.addArc(center: center, radius: 17.7, startAngle: -.pi/2,
-                           endAngle: -.pi/2 + 2 * .pi * fraction, clockwise: false)
-                ctx.strokePath()
-            }
-            ctx.setShadow(offset: .zero, blur: 0, color: nil)
+            drawProgress(in: circle, fraction: fraction, hover: hover, ctx)
             if comparing, slot.period != nil {
                 let timer = NSImage(systemSymbolName: "timer", accessibilityDescription: nil)?
                     .withSymbolConfiguration(.init(paletteColors: [.white]))
                 timer?.draw(in: CGRect(x: x - 8, y: center.y - 8, width: 16, height: 16), from: .zero,
                             operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-            } else { drawIcon(slot.source, center, ctx) }
+            } else {
+                let opacity: CGFloat = slot.dim ? 0.5 : (dragging == idx ? 0.38 : 1)
+                drawIcon(slot.source, center, opacity: opacity * foregroundAlpha, ctx)
+            }
             var size: CGFloat = style == .standard ? 10 : 10.5
             var attributes: [NSAttributedString.Key: Any] = [
-                .foregroundColor: NSColor.white.withAlphaComponent(0.85),
+                .foregroundColor: NSColor.white.withAlphaComponent(foregroundAlpha),
                 .font: NSFont.systemFont(ofSize: size, weight: .medium),
                 .kern: -0.25
             ]
@@ -462,11 +468,52 @@ private final class RingDrawing: NSView {
         ctx.restoreGState()
     }
 
-    private func drawIcon(_ source: Source, _ center: CGPoint, _ ctx: CGContext) {
+    private func drawProgress(in circle: CGRect, fraction: CGFloat, hover: CGFloat, _ ctx: CGContext) {
+        guard fraction > 0 else { return }
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        let green = NSColor(srgbRed: 48/255, green: 209/255, blue: 88/255, alpha: 1)
+        let accent = fraction > 0.2 ? green : (fraction > 0.1 ? NSColor.systemYellow : NSColor.systemRed)
+        let center = CGPoint(x: circle.midX, y: circle.midY)
+        if hover > 0.01 {
+            let glow = accent.blended(withFraction: dimAmount, of: .white) ?? accent
+            ctx.setShadow(offset: .zero, blur: 5, color: glow.withAlphaComponent(0.4 * hover).cgColor)
+            // Composite the glow outside the clipped arc.
+            ctx.beginTransparencyLayer(in: circle.insetBy(dx: -4, dy: -4), auxiliaryInfo: nil)
+        }
+        defer { if hover > 0.01 { ctx.endTransparencyLayer() } }
+        if fraction >= 1 {
+            ctx.addEllipse(in: circle)
+        } else {
+            ctx.addArc(center: center, radius: circle.width / 2, startAngle: -.pi/2,
+                       endAngle: -.pi/2 + 2 * .pi * fraction, clockwise: false)
+        }
+        guard dimAmount > 0 else {
+            ctx.setStrokeColor(accent.cgColor)
+            ctx.strokePath()
+            return
+        }
+        // A soft white reflection tapers towards the lower edge of the glass.
+        let top = NSColor(srgbRed: 1, green: 0.995, blue: 0.955, alpha: 0.97)
+        let bottom = NSColor(srgbRed: 1, green: 0.982, blue: 0.97, alpha: 0.90)
+        let colors = [top, bottom].map { (accent.blended(withFraction: dimAmount, of: $0) ?? $0).cgColor }
+        let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: nil)!
+        ctx.replacePathWithStrokedPath()
+        ctx.clip()
+        ctx.drawLinearGradient(gradient, start: CGPoint(x: center.x, y: circle.minY),
+                               end: CGPoint(x: center.x, y: circle.maxY), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+    }
+
+    private func drawIcon(_ source: Source, _ center: CGPoint, opacity: CGFloat, _ ctx: CGContext) {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.translateBy(x: center.x, y: center.y)
-        let white = NSColor.white.withAlphaComponent(0.85)
+        ctx.scaleBy(x: 0.95, y: 0.95)
+        // Fade each symbol as a whole, including overlapping strokes and gateway nodes.
+        ctx.setAlpha(opacity)
+        ctx.beginTransparencyLayer(in: CGRect(x: -22, y: -22, width: 44, height: 44), auxiliaryInfo: nil)
+        defer { ctx.endTransparencyLayer() }
+        let white = NSColor.white
         ctx.setFillColor(white.cgColor)
         ctx.setStrokeColor(white.cgColor)
         switch source {
@@ -491,7 +538,7 @@ private final class RingDrawing: NSView {
         case .codex:
             // The official artwork has a half-width mark centered in transparent clear space.
             Self.blossom?.draw(in: CGRect(x: -21.5, y: -21.5, width: 43, height: 43), from: .zero,
-                               operation: .sourceOver, fraction: 0.85, respectFlipped: true, hints: nil)
+                               operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         case .gateway:
             let nodes = [CGPoint(x: 0, y: -6), CGPoint(x: -6.2, y: 4.7), CGPoint(x: 6.2, y: 4.7)]
             ctx.setLineWidth(1.7)

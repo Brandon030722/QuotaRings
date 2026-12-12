@@ -44,7 +44,7 @@ $(APP)/Contents/MacOS/QuotaRings: $(DESKTOP) $(PHONE) .build/QuotaSender Info.pl
 	$(SWIFT) -parse-as-library -O $(DESKTOP) -o $@
 	codesign --force --sign - $(APP)
 
-.build/checks: $(CORE) Tests/Checks.swift Tests/UpdateChecks.swift Makefile
+.build/checks: $(CORE) Sources/DesktopFocus.swift Tests/Checks.swift Tests/UpdateChecks.swift Makefile
 	mkdir -p .build
 	$(SWIFT) -parse-as-library $(filter %.swift,$^) -o $@
 

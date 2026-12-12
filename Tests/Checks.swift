@@ -1,8 +1,33 @@
+import CoreGraphics
 import Foundation
 
 @main
 struct Checks {
+    private static func checkDesktopFocus() {
+        let display = CGRect(x: -1440, y: 0, width: 1440, height: 900)
+        func window(_ rect: CGRect, pid: Int32 = 2, layer: Int = 0, alpha: Double = 1) -> [String: Any] {
+            [kCGWindowBounds as String: rect.dictionaryRepresentation, kCGWindowOwnerPID as String: NSNumber(value: pid),
+             kCGWindowLayer as String: layer, kCGWindowAlpha as String: alpha]
+        }
+        let ignored = [
+            window(display, pid: 1), window(display, layer: -1), window(display, layer: 3), window(display, alpha: 0),
+            window(CGRect(x: -1425, y: 500, width: 126, height: 115)),
+            window(CGRect(x: -10, y: 0, width: 1200, height: 800)),
+            window(CGRect(x: 100, y: 0, width: 1200, height: 800))
+        ]
+        precondition(!DesktopFocus.hasWindow(ignored, on: display, excluding: 1))
+        precondition(DesktopFocus.hasWindow(ignored + [window(display)], on: display, excluding: 1))
+        precondition(!DesktopFocus.hasWindow([], on: display, excluding: 1))
+        let outgoing = [window(display)]
+        let finder: Int32 = 3
+        precondition(!DesktopFocus.hasWindow(outgoing, on: display, excluding: 1, onlyOwner: finder))
+        precondition(DesktopFocus.hasWindow(outgoing + [window(display, pid: finder)], on: display,
+                                            excluding: 1, onlyOwner: finder))
+        print("PASS · desktop focus, secondary display, Stage Manager thumbnails and floating panels")
+    }
+
     static func main() async throws {
+        checkDesktopFocus()
         try UpdateChecks.run()
         let fixture: Object = ["primary": ["used_percent": 9, "window_minutes": 10080],
                                "secondary": ["used_percent": 2, "window_minutes": 300]]

@@ -13,6 +13,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let panel = NSPanel(contentRect: NSRect(origin: .zero, size: GlassCard.base),
                                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     private var status: NSStatusItem!
+    private var focusTimer: Timer?
     private var current: [Source] = []
     private var sources: [Source] {
         let stored = defaults.stringArray(forKey: "slots")?.compactMap(Source.init(rawValue:)) ?? []
@@ -92,6 +93,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSMenu.popUpContextMenu(menu, with: event, for: self.card)
         }
         monitor.onChange = { [weak self] in self?.render() }
+        observeDesktopFocus()
         render()
         panel.orderFrontRegardless()
         monitor.start()
@@ -116,6 +118,50 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func applyLevel() {
         let desktop = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
         panel.level = defaults.bool(forKey: "float") ? .floating : desktop
+    }
+
+    private func observeDesktopFocus() {
+        // A nonactivating panel has no key-window transition when the desktop gains focus.
+        for event in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification,
+                      NSWorkspace.didWakeNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(desktopChanged), name: event, object: nil)
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(desktopChanged),
+                                               name: NSWindow.didChangeScreenNotification, object: panel)
+        // Minimizing the last window or moving it to another display need not change the active app.
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateDesktopFocus() }
+        }
+        timer.tolerance = 0.3
+        RunLoop.main.add(timer, forMode: .common)
+        focusTimer = timer
+        updateDesktopFocus()
+    }
+
+    @objc private func desktopChanged(_ notification: Notification) {
+        // Stage Manager reports the outgoing window while the new one is still sliding in.
+        // Use activation as an early hint only on the focused display.
+        if let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+           app.activationPolicy == .regular, panel.screen == NSScreen.main {
+            if app.bundleIdentifier == "com.apple.finder" {
+                updateDesktopFocus(onlyOwner: app.processIdentifier)
+            } else {
+                card.desktopDimmed = true
+            }
+        } else {
+            updateDesktopFocus()
+        }
+        // Recheck the display once the transition has settled.
+        focusTimer?.fireDate = Date(timeIntervalSinceNow: 0.45)
+    }
+
+    private func updateDesktopFocus(onlyOwner: pid_t? = nil) {
+        guard let screen = panel.screen ?? NSScreen.main,
+              let display = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
+              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                       kCGNullWindowID) as? [[String: Any]] else { return }
+        card.desktopDimmed = DesktopFocus.hasWindow(windows, on: CGDisplayBounds(display),
+                                                    excluding: ProcessInfo.processInfo.processIdentifier, onlyOwner: onlyOwner)
     }
 
     @objc private func constrain() {
