@@ -89,14 +89,21 @@ async function remoteMain() {
     if (incoming) return await confirmPair(incoming)
     const menu = new Alert()
     menu.title = "Quota Rings Go"
-    menu.message = linked ? "四环通过加密中转更新。" : "请用 iPhone 相机扫描 Mac 上的配对二维码，然后点屏幕上的 Scriptable 链接。"
+    const saved = linked && savedSnapshot(Keychain.get(syncKey))
+    menu.message = linked ? readingStatus(saved ? saved.rings : noRings, "等待 Mac 更新", "", true)
+      : "请用 iPhone 相机扫描 Mac 上的配对二维码，然后点屏幕上的 Scriptable 链接。"
     if (linked) menu.addAction("刷新并预览")
     menu.addAction("粘贴配对链接")
+    menu.addAction("背景与磨砂")
     if (linked) menu.addDestructiveAction("断开并清除手机读数")
     menu.addCancelAction("关闭")
     const action = await menu.presentSheet()
     if (action < 0) return
-    if (action === 2) {
+    if (action === (linked ? 2 : 1)) {
+      if (await editGlass()) await showWidget(saved ? saved.rings : noRings, linked ? "等待 Mac 更新" : "请扫描 Mac 上的配对码", "")
+      return
+    }
+    if (linked && action === 3) {
       Keychain.remove(syncKey)
       if (fm.fileExists(localFile)) fm.remove(localFile)
       return await showWidget(noRings, "请扫描 Mac 上的配对码", "")

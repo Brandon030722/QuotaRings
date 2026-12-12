@@ -50,34 +50,46 @@ envelope.topic = "qrg_" + channel
 // Exercise the actual URL launch, explicit consent, widget refresh and offline fallback.
 const vault = new Map()
 let answer = -1, cache, rendered
-async function run(incoming) {
+const messages = []
+async function run(incoming, selections) {
   rendered = undefined
   const nowMs = Date.now()
-  // Skip only bitmap drawing so the bundled widget still sets its refresh deadline.
-  const script = source.slice(0, entry) + "\nrender = rings => rings; await remoteMain();"
+  // Keep Scriptable's transparent widget path and inspect what is handed to the bitmap renderer.
+  const script = source.slice(0, entry) + "\nrender = (rings, caption) => ({rings,caption}); await remoteMain();"
   await vm.runInNewContext("(async () => {\n" + script + "\n})()", {
     Date: class extends Date { static now() { return nowMs } },
-    config: { runsInApp: !!incoming }, args: { queryParameters: { link: incoming } },
-    Alert: class { addAction() {} addCancelAction() {} async presentAlert() { return answer } },
+    config: { runsInApp: !!incoming || !!selections }, args: { queryParameters: { link: incoming } },
+    Device: { systemVersion: () => "27.2" },
+    Alert: class {
+      options = []
+      addAction(name) { this.options.push(name) }
+      addDestructiveAction(name) { this.options.push(name) }
+      addCancelAction() {}
+      async presentAlert() { return answer }
+      async presentSheet() {
+        messages.push(this.message)
+        const choice = selections.shift()
+        assert.ok(this.options.includes(choice))
+        return this.options.indexOf(choice)
+      }
+    },
     FileManager: { local: () => ({
       documentsDirectory() { return "" }, joinPath(_, filename) { return filename },
-      readString: () => cache, writeString: (_, value) => { cache = value },
+      fileExists: () => false, readString: () => cache, writeString: (_, value) => { cache = value },
     }) },
     Keychain: { contains: name => vault.has(name), get: name => vault.get(name),
-      set: (name, value) => vault.set(name, value) },
+      set: (name, value) => vault.set(name, value), remove: name => vault.delete(name) },
     Data: { fromBase64String: value => ({ getBytes: () => Array.from(Buffer.from(value, "base64")) }) },
     Color: class {}, Timer: { schedule: (_, __, callback) => callback() }, Request,
     LinearGradient: class {}, Font: { mediumSystemFont() {} },
     ListWidget: class {
+      backgroundStyle = "default"
       setPadding() {}
       addSpacer() {}
-      addImage(rings) {
+      addImage({rings,caption}) {
         this.rings = rings
-        return { applyFittingContentMode() {}, centerAlignImage() {} }
-      }
-      addText(caption) {
         this.caption = caption
-        return { centerAlignText() {} }
+        return { applyFittingContentMode() {}, centerAlignImage() {} }
       }
       async presentMedium() {}
     },
@@ -94,9 +106,22 @@ await run(incoming)
 assert.ok(joined && vault.size === 1 && !cache.includes(fixture.link.split(".")[1]) && rendered)
 await run()
 assert.equal(rendered.rings.length, 4)
-assert.match(rendered.caption, /^最近更新/)
+assert.equal(rendered.caption, "")
+assert.equal(rendered.backgroundStyle, "transparent")
+const previousCache = cache
+await run(null, ["背景与磨砂", "恢复自动背景"])
+assert.match(messages[0], /最近更新/)
+assert.equal(vault.get("quota-rings.encrypted.v1"), fixture.link)
+assert.equal(cache, previousCache)
+assert.equal(rendered.rings.length, 4)
 envelope.message = "invalid"
 await run()
 assert.ok(rendered.rings.every(ring => ring.offline))
 assert.match(rendered.caption, /^离线缓存/)
+await run(null, ["断开并清除手机读数"])
+assert.equal(vault.size, 0)
+assert.match(rendered.caption, /请扫描/)
+await run(null, ["背景与磨砂", "恢复自动背景"])
+assert.equal(vault.size, 0)
+assert.match(rendered.caption, /请扫描/)
 console.log(live ? "Live ntfy test" : "Offline interoperability", "passed: handshake, CryptoKit to widget, four demo rings, tamper rejection.")

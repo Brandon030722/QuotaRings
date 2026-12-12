@@ -103,6 +103,8 @@ Mac 版内置配对引导和手机脚本。右键桌面四环或点菜单栏圆�
 
 手机确认后，Mac 会通过 ntfy.sh 发送端到端加密的四环快照。脚本请求 5 分钟后刷新，由 iOS 决定实际执行时间。升级时用新版脚本覆盖手机上同名的 QuotaRingsGo.js，原有配对可以沿用。配对码包含私密连接信息，请只用自己的手机扫描。
 
+中号四环的常规视图只显示图标、进度和读数。运行脚本可以查看更新时间，在「背景与磨砂」里可以选择自动背景、深色磨砂或使用本地壁纸截图。[调整磨砂与透光](iOS/README.md#背景与磨砂)
+
 [手机图文教程与故障排查](iOS/README.md) · [单独下载扫码脚本](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRingsGo.js) · [完整手机包，含 iCloud 同步和网关直查](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-iOS.zip)
 
 ## Windows 首次连接

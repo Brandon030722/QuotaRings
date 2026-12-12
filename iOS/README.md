@@ -4,9 +4,11 @@
 
 [Mac 一键安装](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-macOS.zip) · [下载 Scriptable](https://apps.apple.com/cn/app/scriptable/id1405459188) · [直接下载 QuotaRingsGo.js](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRingsGo.js)
 
-![中号手机小组件的四环模拟预览](images/widget-preview.png)
+<img src="images/widget-preview.png" alt="中号手机小组件的四环模拟预览" width="350">
 
-上图由手机绘制代码和演示数据生成，具体尺寸及外观随设备和系统主题变化。
+上图由手机脚本、演示读数和深色磨砂背景模拟生成。中号布局参考 350 × 164 点的系统电池组件。正常显示时只保留四个环和读数。要看更新时间，在 Scriptable 里运行脚本。离线、等待连接或读数过期时，主屏幕会显示提示。
+
+**已经配对的用户**可以直接用本包里的 `QuotaRingsGo.js` 覆盖手机 Scriptable 文件夹中的同名脚本，打开脚本点「刷新并预览」。不需要重新扫码或移除现有小组件。文件夹同步和直接查询网关的用户请更新 `QuotaRings.js`。
 
 ## 第一步　在 Mac 打开引导
 
@@ -35,6 +37,16 @@
 ## 第四步　添加到主屏幕
 
 长按 iPhone 主屏幕的空白位置，选择「编辑 → 添加小组件」或点左上角的「＋」。搜索 **Scriptable**，选中号横向组件并添加。长按刚添加的组件，选择「编辑小组件」，在 **Script** 一栏选 **QuotaRingsGo**。如果已有中号 Scriptable 小组件，可以直接改选脚本。[Scriptable 官方指南](https://scriptable.app/docs/first-widget/)
+
+## 背景与磨砂
+
+在 Scriptable 里运行脚本，点 **「背景与磨砂」**。改背景不影响配对和刷新设置。
+
+- **自动背景**在 iOS 27.2 及以上、且 Scriptable 支持时使用系统透明背景。壁纸、玻璃和边缘高光由主屏幕外观决定。其他环境使用深色磨砂。[Scriptable 背景说明](https://scriptable.app/docs/reference/listwidget/#backgroundstyle)
+- **使用深色磨砂**可以直接获得上图的深色效果，无需读取照片。
+- **从相册选择壁纸**可以让背景匹配自己的壁纸。先在没有图标和组件的主屏幕空白页截图，选中这张图，再按组件位置选择「顶部」「中间」或「底部」。从「标准磨砂」开始，想透出更多壁纸就选「轻磨砂」，想让数字更醒目就选「浓磨砂」。需要换挡时重新选图即可。
+
+竖屏定位按 402 × 874 点主屏幕的比例估算。若位置不准或使用了放大显示，先把对应的壁纸区域裁成约 350∶164 的横图再选。脚本只在手机本地保存模糊后的小色块，不上传照片。截图背景是静态的，换壁纸或移动组件后请重新选图。「恢复自动背景」会移除已保存的背景。组件下方的 Scriptable 名称和系统圆角由 iOS 管理。
 
 ## 更新、停用与隐私
 
