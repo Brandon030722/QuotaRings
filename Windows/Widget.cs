@@ -338,12 +338,38 @@ namespace QuotaRings
             add("最近使用的模型排在首位", () => { options.Follow = !options.Follow; SaveView(); Follow(); Draw(); }, options.Follow);
             add("保持置顶", () => { options.Top = Topmost = !Topmost; inspector.Topmost = pinned || Topmost; SaveView(); }, options.Top);
             add("加宽四环", () => { options.Compact = !options.Compact; SetDimensions(); SaveView(); Draw(); Reposition(); }, !options.Compact);
+            menu.Items.Add(StartupMenuItem());
             menu.Items.Add(new Separator());
             add("退出 Quota Rings", Close, false);
             popup = true;
             menu.Closed += delegate { popup = false; };
             menu.PlacementTarget = owner;
             menu.IsOpen = true;
+        }
+
+        MenuItem StartupMenuItem()
+        {
+            var item = new MenuItem { Header = "开机自启动", IsCheckable = true };
+            const string error = "请检查当前用户启动文件夹的访问权限和同名快捷方式。";
+            try
+            {
+                string path = Program.StartupFile();
+                item.IsChecked = Program.StartupEnabled(path);
+                item.Click += delegate {
+                    try { Program.SetStartup(path, item.IsChecked); }
+                    catch
+                    {
+                        item.IsChecked = !item.IsChecked;
+                        MessageBox.Show("无法更改开机自启动。" + error, Title);
+                    }
+                };
+            }
+            catch
+            {
+                item.IsCheckable = false;
+                item.Click += delegate { MessageBox.Show("无法读取开机自启动状态。" + error, Title); };
+            }
+            return item;
         }
 
         void ConnectClaude()

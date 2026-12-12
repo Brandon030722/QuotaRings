@@ -38,7 +38,8 @@
 
 ## 更新、停用与隐私
 
-- **查看新读数**。Mac 保持登录、联网并运行桌面版时，每 10 分钟发送一次加密读数。手机请求最早 15 分钟后刷新，具体时间由 iOS 安排。想立刻检查时，在 Mac 引导中点「立即同步」，再在手机运行脚本，点「刷新并预览」。[Apple 小组件刷新机制](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date/)
+- **更新脚本**。在手机上用新版脚本覆盖同名的 QuotaRingsGo.js。已有的钥匙串配对和桌面组件可以继续使用。使用文件夹同步时，替换的是 QuotaRings.js。
+- **查看新读数**。Mac 每 5 分钟检查一次，读数变化时加密发送，相同读数通常每 10 分钟补发，中转余量不足时降频。手机请求最早 5 分钟后刷新，具体时间由 iOS 安排。想立刻检查时，在 Mac 引导中点「立即同步」，再在手机运行脚本，点「刷新并预览」。[Apple 小组件刷新机制](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date/)
 - **离线和休眠**。手机保留最近一次验证通过的四个读数。Mac 休眠、退出桌面程序或网络故障时，旧读数会变暗或标为缓存。桌面临时调整的最近模型顺序仅在 Mac 生效，手机按保存的位置显示。
 - **停止同步**。右键 Mac 四环，选择「连接手机… → 停止同步」，再在手机运行脚本并选「断开并清除手机读数」。重新配对会生成新密钥。关闭窗口只会退出引导。曾用过 iCloud 文件夹同步的用户可运行原来的 `Sync-iPhone.command`，输入 **2** 单独停止旧任务。
 - **传输的内容**。手机确认后，Mac 的当前用户后台任务 `local.quota-rings.phone-relay` 发送用 ChaCha20-Poly1305 加密的四环快照。内容限于图标类型、剩余比例或余额及币种、读数时间、重置时间和发送时间。API 密钥、聊天、模型明细与历史数据库留在 Mac。配对密钥保存在 Mac 用户专用目录和手机的 Scriptable 钥匙串。
@@ -89,7 +90,7 @@
 
 - Mac 端由当前用户的 LaunchAgent `local.quota-rings.iphone` 在登录期间每 5 分钟读取本地数据库。它按保存的圆环位置和周期生成一份快照，最近模型引起的临时换位仅在桌面生效。Mac 休眠或桌面应用退出时，前三环可能停留在旧读数，启用直查的第四环可独立刷新。
 - 同账号模式把脚本和快照写入个人 iCloud 云盘。跨账号模式下，Mac 只向选定的共享文件夹写入快照。快照仅包含图标类型、剩余比例或余额及币种、读数时间、可用的重置时间。网关地址、密钥、聊天、调用明细和趋势历史均留在原设备。手机在本地缓存上次快照。
-- 组件每次请求最早 15 分钟后刷新，实际调度由 iOS 决定。超过 20 分钟或网关失联时，旧读数会变暗，已过重置时间的读数显示「待更新」。需要马上看最新可用值时，在 Scriptable 中选择「刷新并预览」。[Apple 刷新机制](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date/)
+- 组件每次请求最早 5 分钟后刷新，实际调度由 iOS 决定。超过 20 分钟或网关失联时，旧读数会变暗，已过重置时间的读数显示「待更新」。需要马上看最新可用值时，在 Scriptable 中选择「刷新并预览」。[Apple 刷新机制](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date/)
 - 重新执行选项 **1** 可更新随包脚本。遇到同名手改文件，请先在 Scriptable 中将它改名。可在终端执行 `zsh Sync-iPhone.command --preview`，仅查看本次导出的 JSON。
 
 [返回 Quota Rings](https://github.com/Brandon030722/QuotaRings) · [OpenAI 标志来源](https://openai.com/brand/)

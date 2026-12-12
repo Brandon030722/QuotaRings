@@ -38,12 +38,17 @@ adb install .build/android/QuotaRings-test.apk
 adb shell am start -W -n app.quotarings/.MainActivity
 wait_for_app '扫描配对码'
 adb exec-out screencap -p > .build/android/connect.png
+# Give only the isolated fixture APK permission to host its own widget in this emulator.
+adb shell appwidget grantbind --package app.quotarings --user 0
+trap 'adb shell appwidget revokebind --package app.quotarings --user 0' EXIT
 adb shell am start -W -n app.quotarings/.FixtureActivity
 for attempt in {1..15}; do
     result=$(adb exec-out run-as app.quotarings cat files/test-result || true)
     if [[ "$result" == PASS* || "$result" == FAIL* ]]; then break; fi
     sleep 1
 done
+adb shell appwidget revokebind --package app.quotarings --user 0
+trap - EXIT
 echo "$result"
 [[ "$result" == PASS* ]]
 adb exec-out run-as app.quotarings cat files/widget.png > .build/android/widget.png

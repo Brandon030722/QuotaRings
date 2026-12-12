@@ -12,7 +12,7 @@ using Map = System.Collections.Generic.Dictionary<string, object>;
 
 [assembly: AssemblyTitle("Quota Rings")]
 [assembly: AssemblyProduct("Quota Rings")]
-[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.6.1.0")]
 [assembly: System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)]
 
 namespace QuotaRings
@@ -73,11 +73,58 @@ namespace QuotaRings
                 else File.Move(temp, Target);
             }
             finally { if (File.Exists(temp)) File.Delete(temp); }
+            SaveShortcut(Shortcut);
+        }
+
+        static dynamic OpenShortcut(string path)
+        {
             dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
-            dynamic shortcut = shell.CreateShortcut(Shortcut);
+            return shell.CreateShortcut(path);
+        }
+
+        static void SaveShortcut(string path)
+        {
+            dynamic shortcut = OpenShortcut(path);
             shortcut.TargetPath = Target;
             shortcut.WorkingDirectory = Path.GetDirectoryName(Target);
             shortcut.Save();
+        }
+
+        internal static string StartupFile()
+        {
+            string folder = Environment.GetFolderPath(Environment.SpecialFolder.Startup,
+                Environment.SpecialFolderOption.DoNotVerify);
+            if (String.IsNullOrEmpty(folder)) throw new DirectoryNotFoundException();
+            return Path.Combine(folder, "Quota Rings.lnk");
+        }
+
+        internal static bool StartupEnabled(string path)
+        {
+            if (!File.Exists(path)) return false;
+            dynamic shortcut = OpenShortcut(path);
+            if (!String.Equals((string)shortcut.TargetPath, Target, StringComparison.OrdinalIgnoreCase)
+                || !String.IsNullOrEmpty((string)shortcut.Arguments))
+                throw new InvalidDataException("启动文件夹已有同名快捷方式，请先检查该文件。");
+            return true;
+        }
+
+        internal static void SetStartup(string path, bool enabled)
+        {
+            if (StartupEnabled(path) == enabled) return;
+            if (!enabled)
+            {
+                File.Delete(path);
+                return;
+            }
+            string folder = Path.GetDirectoryName(path);
+            Directory.CreateDirectory(folder);
+            string temp = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".lnk");
+            try
+            {
+                SaveShortcut(temp);
+                File.Move(temp, path);
+            }
+            finally { if (File.Exists(temp)) File.Delete(temp); }
         }
 
         // The verification mode is only used on an ephemeral Windows runner with synthetic data.
@@ -104,6 +151,7 @@ namespace QuotaRings
                 day.Models().First().Tokens != 190000 || day.Models().First().Count != 2 || saved.History.Count != 1)
                 throw new Exception("Model history");
             ValidateSources(output);
+            ValidateStartup();
             var app = new Application();
             var widget = new Widget(true);
             widget.Show();
@@ -126,6 +174,30 @@ namespace QuotaRings
             app.Shutdown();
             Directory.Delete(Storage.Folder, true);
             return 0;
+        }
+
+        static void ValidateStartup()
+        {
+            string link = Path.Combine(Storage.Folder, "Startup", "Quota Rings.lnk");
+            if (StartupEnabled(link)) throw new Exception("Login launch must default to off");
+            SetStartup(link, true);
+            SetStartup(link, true);
+            if (!StartupEnabled(link)) throw new Exception("Login shortcut missing");
+            SetStartup(link, false);
+            SetStartup(link, false);
+            if (File.Exists(link)) throw new Exception("Login shortcut still present");
+
+            dynamic other = OpenShortcut(link);
+            other.TargetPath = Assembly.GetExecutingAssembly().Location;
+            other.Arguments = "--verify";
+            other.Save();
+            byte[] before = File.ReadAllBytes(link);
+            foreach (bool requested in new[] { true, false })
+            {
+                try { SetStartup(link, requested); throw new Exception("Shortcut collision ignored"); }
+                catch (InvalidDataException) { }
+                if (!before.SequenceEqual(File.ReadAllBytes(link))) throw new Exception("Another shortcut changed");
+            }
         }
 
         static void ValidateSources(string output)

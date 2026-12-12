@@ -52,8 +52,11 @@ const vault = new Map()
 let answer = -1, cache, rendered
 async function run(incoming) {
   rendered = undefined
-  const script = source.slice(0, entry) + "\nshowWidget = capture; await remoteMain();"
+  const nowMs = Date.now()
+  // Skip only bitmap drawing so the bundled widget still sets its refresh deadline.
+  const script = source.slice(0, entry) + "\nrender = rings => rings; await remoteMain();"
   await vm.runInNewContext("(async () => {\n" + script + "\n})()", {
+    Date: class extends Date { static now() { return nowMs } },
     config: { runsInApp: !!incoming }, args: { queryParameters: { link: incoming } },
     Alert: class { addAction() {} addCancelAction() {} async presentAlert() { return answer } },
     FileManager: { local: () => ({
@@ -64,21 +67,36 @@ async function run(incoming) {
       set: (name, value) => vault.set(name, value) },
     Data: { fromBase64String: value => ({ getBytes: () => Array.from(Buffer.from(value, "base64")) }) },
     Color: class {}, Timer: { schedule: (_, __, callback) => callback() }, Request,
-    capture: async (rings, _, warning) => { rendered = { rings, warning } },
+    LinearGradient: class {}, Font: { mediumSystemFont() {} },
+    ListWidget: class {
+      setPadding() {}
+      addSpacer() {}
+      addImage(rings) {
+        this.rings = rings
+        return { applyFittingContentMode() {}, centerAlignImage() {} }
+      }
+      addText(caption) {
+        this.caption = caption
+        return { centerAlignText() {} }
+      }
+      async presentMedium() {}
+    },
+    Script: { setWidget(widget) { rendered = widget } },
   })
+  if (rendered) assert.equal(rendered.refreshAfterDate.getTime() - nowMs, 300_000)
 }
 const incoming = fixture.link + "." + fixture.challenge
 joined = false
 await run(incoming)
-assert.ok(!joined && vault.size === 0 && !cache)
+assert.ok(!joined && vault.size === 0 && !cache && !rendered)
 answer = 0
 await run(incoming)
-assert.ok(joined && vault.size === 1 && !cache.includes(fixture.link.split(".")[1]))
+assert.ok(joined && vault.size === 1 && !cache.includes(fixture.link.split(".")[1]) && rendered)
 await run()
 assert.equal(rendered.rings.length, 4)
-assert.equal(rendered.warning, "")
+assert.match(rendered.caption, /^最近更新/)
 envelope.message = "invalid"
 await run()
 assert.ok(rendered.rings.every(ring => ring.offline))
-assert.equal(rendered.warning, "离线缓存")
+assert.match(rendered.caption, /^离线缓存/)
 console.log(live ? "Live ntfy test" : "Offline interoperability", "passed: handshake, CryptoKit to widget, four demo rings, tamper rejection.")

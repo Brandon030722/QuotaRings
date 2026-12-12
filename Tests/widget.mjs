@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs"
 import vm from "node:vm"
 
 const source = readFileSync(new URL("../iOS/QuotaRings.js", import.meta.url), "utf8")
-const time = Math.floor(Date.now() / 1000)
+const nowMs = Date.now()
+const time = Math.floor(nowMs / 1000)
 const sample = ["codex", "gemini", "partner", "gateway"].map((icon, i) =>
   ({ icon, time, level: [.84, .96, .65, .73][i] }))
 let cloud = { version: 1, rings: sample }
@@ -94,6 +95,7 @@ class Request {
 async function run(action) {
   widget = undefined
   await vm.runInNewContext("(async () => {\n" + source + "\n})()", {
+    Date: class extends Date { static now() { return nowMs } },
     config: { runsInApp: !!action },
     Alert: class {
       options = []
@@ -113,7 +115,7 @@ async function run(action) {
     Path: class { move() {} addLine() {} addCurve() {} closeSubpath() {} },
     Font: { mediumSystemFont() {}, semiboldRoundedSystemFont() {} },
   })
-  assert.ok(widget.refreshAfterDate.getTime() >= (time + 900) * 1000)
+  assert.equal(widget.refreshAfterDate.getTime() - nowMs, 300_000)
   assert.ok(!cache.includes("fixture") && !cache.includes("example.invalid"))
   return Array.from(widget.labels)
 }

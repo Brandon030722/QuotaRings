@@ -11,6 +11,9 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -31,6 +34,11 @@ public final class MainActivity extends Activity {
     private TextView status;
     private boolean busy;
     private boolean linked;
+    private boolean resumed;
+    private boolean disconnecting;
+    private final Handler timer = new Handler(Looper.getMainLooper());
+    private final Runnable autoRefresh = this::refreshIfVisible;
+    private long nextRefresh;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -72,7 +80,18 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (!busy && linked) Sync.load(this, this::show);
+        resumed = true;
+        refreshIfVisible();
+    }
+
+    @Override protected void onPause() {
+        resumed = false;
+        timer.removeCallbacks(autoRefresh);
+        super.onPause();
+    }
+
+    private void refreshIfVisible() {
+        if (resumed && linked && !busy) refresh(null, true);
     }
 
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
@@ -120,7 +139,7 @@ public final class MainActivity extends Activity {
         actions.removeAllViews();
         status.setText(message.isEmpty() ? (linked ? (offline ? "离线缓存" : "已连接 Mac") : "等待连接") : message);
         if (linked) {
-            action("立即刷新", true, view -> refresh(null));
+            action("立即刷新", true, view -> refresh(null, false));
             action("添加到桌面", false, view -> pin());
             add(actions, label("四环读数", 19, Color.WHITE, true), 26);
             for (int i = 0; i < 4; i++) {
@@ -133,13 +152,19 @@ public final class MainActivity extends Activity {
                 row.addView(label(time, 14, MUTED, false));
                 add(actions, row, 12);
             }
-            add(actions, label("Mac 每 10 分钟发送加密快照。Android 根据电量和网络安排后台刷新。", 13, MUTED, false), 24);
+            add(actions, label("Mac 每 5 分钟检查，有变化时加密发送。Android 每 5 分钟请求刷新，系统可能延后执行。", 13, MUTED, false), 24);
             action("断开这台手机", false, v -> new AlertDialog.Builder(this)
                     .setTitle("断开连接？").setMessage("将清除这台手机的配对和读数，其他设备可继续使用。")
                     .setNegativeButton("取消", null).setPositiveButton("断开", (d, i) -> {
+                        timer.removeCallbacks(autoRefresh);
+                        disconnecting = true;
                         pending("正在清除…");
-                        Sync.forget(this, this::show);
+                        Sync.forget(this, (saved, result) -> {
+                            disconnecting = false;
+                            show(saved, result);
+                        });
                     }).show());
+            if (resumed) timer.postAtTime(autoRefresh, nextRefresh);
         } else {
             add(actions, label("连接你的 Mac", 22, Color.WHITE, true), 20);
             add(actions, label("右键 Mac 桌面四环，选择「连接手机…」，在 Android 页显示配对码。", 15, MUTED, false), 10);
@@ -168,9 +193,22 @@ public final class MainActivity extends Activity {
         add(actions, new ProgressBar(this), 26);
     }
 
-    private void refresh(Relay link) {
-        pending(link == null ? "正在刷新…" : "正在连接，请保持 Mac 配对窗口打开…");
-        Sync.refresh(this, link, this::show);
+    private void refresh(Relay link, boolean automatic) {
+        if (busy) {
+            if (!automatic && linked && !disconnecting) status.setText("正在刷新…");
+            return;
+        }
+        timer.removeCallbacks(autoRefresh);
+        nextRefresh = SystemClock.uptimeMillis() + Sync.INTERVAL_MS;
+        if (automatic) {
+            // Keep the cached rings and the disconnect action available during a background read.
+            busy = true;
+        } else {
+            pending(link == null ? "正在刷新…" : "正在连接，请保持 Mac 配对窗口打开…");
+        }
+        Sync.refresh(this, link, automatic ? Sync.COALESCE_MS : 0, (saved, result) -> {
+            if (!disconnecting) show(saved, result);
+        });
     }
 
     private void pin() {
@@ -218,7 +256,7 @@ public final class MainActivity extends Activity {
             Relay link = new Relay(text == null ? "" : text);
             new AlertDialog.Builder(this).setTitle("连接这台 Mac？")
                     .setMessage("确认后通过 ntfy.sh 接收加密四环读数。中转可见网络地址、时间和随机频道名。")
-                    .setNegativeButton("取消", null).setPositiveButton("连接", (d, i) -> refresh(link)).show();
+                    .setNegativeButton("取消", null).setPositiveButton("连接", (d, i) -> refresh(link, false)).show();
         } catch (IllegalArgumentException invalid) {
             status.setText("无法识别配对码，请重新扫码或粘贴完整链接。");
         }

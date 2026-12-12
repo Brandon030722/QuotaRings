@@ -51,11 +51,62 @@ struct Snapshot: Codable {
         let sealed = try ChaChaPoly.seal(plaintext, using: SymmetricKey(data: link.secret))
         return "qrg1." + sealed.combined.base64EncodedString()
     }
+
+    // A provider refresh can change its timestamp even when the four readings are identical.
+    func fingerprint() throws -> Data {
+        let values = rings.map {
+            Ring(icon: $0.icon, level: $0.level, time: nil, reset: $0.reset, amount: $0.amount, unit: $0.unit)
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return Data(SHA256.hash(data: try encoder.encode(values)))
+    }
+}
+
+struct Delivery: Codable {
+    static let interval = 300
+    let fingerprint: Data
+    let sent: Date
+    let budget: Budget?
+
+    struct Budget: Codable {
+        let remaining: Int
+        let reset: Date
+
+        // ntfy can return both "requests" and "messages" in the same RateLimit header.
+        init?(header: String?, now: Date) {
+            guard let policy = header?.split(separator: ",").first(where: {
+                $0.trimmingCharacters(in: .whitespaces).hasPrefix("\"messages\";")
+            }) else { return nil }
+            let fields = policy.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }
+            guard let r = fields.first(where: { $0.hasPrefix("r=") }), let left = Int(r.dropFirst(2)), left >= 0,
+                  let t = fields.first(where: { $0.hasPrefix("t=") }), let delay = Int(t.dropFirst(2)),
+                  (0...86400).contains(delay) else { return nil }
+            remaining = left
+            reset = now.addingTimeInterval(TimeInterval(delay))
+        }
+    }
+
+    func shouldSend(_ next: Data, at now: Date) -> Bool {
+        let elapsed = now.timeIntervalSince(sent)
+        if elapsed < 0 { return true }
+        let tick = TimeInterval(Self.interval)
+        // Leave room for manual refreshes and pairing, stretching only when necessary.
+        if let budget, budget.reset > now {
+            guard budget.remaining > 5 else { return false }
+            let spacing = budget.reset.timeIntervalSince(sent) / TimeInterval(budget.remaining - 5)
+            // Switch to alternate ticks before the budget would require skipping two ticks.
+            if spacing >= 2 * tick - 30 && elapsed < max(2 * tick, spacing) - 30 { return false }
+        }
+        // Allow for launchd jitter and the network time of the preceding send.
+        return elapsed >= (next == fingerprint ? 2 * tick : tick) - 30
+    }
 }
 
 enum SyncError: String, Error {
     case noReading = "请先打开 Mac 版 Quota Rings，等到圆环有读数。"
     case limited = "中转服务暂时限流，请稍后再试。"
+    case busy = "正在同步，请稍后再试。"
     case server = "中转暂时不可用，请检查网络后重试。"
     case local = "无法启动同步，请检查本机文件和后台项目权限。"
 }
@@ -70,7 +121,8 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
 }
 
 enum Transport {
-    static func send(_ snapshot: Snapshot, to link: Link) async throws {
+    @discardableResult
+    static func send(_ snapshot: Snapshot, to link: Link) async throws -> Delivery {
         let body = try snapshot.encrypted(using: link)
         guard body.utf8.count < 4000 else { throw SyncError.noReading }
         var request = URLRequest(url: link.address, timeoutInterval: 12)
@@ -78,7 +130,11 @@ enum Transport {
         request.setValue("text/plain", forHTTPHeaderField: "Content-Type")
         request.setValue("no", forHTTPHeaderField: "Firebase")
         request.httpBody = Data(body.utf8)
-        guard try await perform(request)?["message"] as? String == body else { throw SyncError.server }
+        let (reply, response) = try await perform(request)
+        guard reply?["message"] as? String == body else { throw SyncError.server }
+        let date = Date()
+        let budget = Delivery.Budget(header: response.value(forHTTPHeaderField: "RateLimit"), now: date)
+        return Delivery(fingerprint: try snapshot.fingerprint(), sent: date, budget: budget)
     }
 
     static func latest(at address: URL) async throws -> [String: Any]? {
@@ -87,7 +143,7 @@ enum Transport {
         ])
         var request = URLRequest(url: url, timeoutInterval: 9)
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
-        return try await perform(request)
+        return try await perform(request).0
     }
 
     static func joined(_ link: Link, challenge: String) async throws -> Bool {
@@ -95,22 +151,23 @@ enum Transport {
         return reply?["message"] as? String == "join1." + challenge
     }
 
-    private static func perform(_ request: URLRequest) async throws -> [String: Any]? {
+    private static func perform(_ request: URLRequest) async throws -> ([String: Any]?, HTTPURLResponse) {
         let settings = URLSessionConfiguration.ephemeral
         settings.httpShouldSetCookies = false
         let session = URLSession(configuration: settings, delegate: NoRedirect(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         do {
             let (data, response) = try await session.data(for: request)
-            let status = (response as? HTTPURLResponse)?.statusCode
+            guard let http = response as? HTTPURLResponse else { throw SyncError.server }
+            let status = http.statusCode
             if status == 429 { throw SyncError.limited }
             guard status == 200, data.count < 8192 else { throw SyncError.server }
-            if data.isEmpty { return nil }
+            if data.isEmpty { return (nil, http) }
             guard let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   reply["event"] as? String == "message" else {
                 throw SyncError.server
             }
-            return reply
+            return (reply, http)
         } catch let error as SyncError { throw error }
         catch { throw SyncError.server }
     }

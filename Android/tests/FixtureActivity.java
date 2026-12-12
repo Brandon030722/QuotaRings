@@ -1,7 +1,9 @@
 package app.quotarings;
 
 import android.app.Activity;
+import android.appwidget.AppWidgetHost;
 import android.appwidget.AppWidgetManager;
+import android.content.ComponentName;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.os.Bundle;
@@ -23,7 +25,7 @@ public final class FixtureActivity extends Activity {
         super.onCreate(bundle);
         try {
             runChecks();
-            report("PASS QR decoding, ChaCha20-Poly1305, tampering, replay, Keystore, RemoteViews");
+            report("PASS QR decoding, ChaCha20-Poly1305, tampering, replay, Keystore, RemoteViews, five-minute alarm and deduplication");
         } catch (Throwable failure) {
             report("FAIL " + failure.getClass().getSimpleName() + " " + failure.getStackTrace()[0]);
         }
@@ -66,6 +68,12 @@ public final class FixtureActivity extends Activity {
         } catch (GeneralSecurityException expected) {}
         Vault vault = new Vault(this);
         JSONObject record = new JSONObject().put("pairing", relay.pairing).put("snapshot", snapshot);
+        long now = System.currentTimeMillis();
+        if (Sync.INTERVAL_MS != 300_000 || !Sync.due(record, now, Sync.INTERVAL_MS)) throw new AssertionError();
+        record.put("pollStarted", now);
+        if (Sync.due(record, now + 1, Sync.COALESCE_MS) || !Sync.due(record, now, 0)
+                || !Sync.due(record, now - 1, Sync.INTERVAL_MS)
+                || !Sync.due(record, now + 300_000, Sync.INTERVAL_MS)) throw new AssertionError();
         vault.save(record);
         if (!new Vault(this).load().getString("pairing").equals(relay.pairing)) throw new AssertionError();
         vault.clear();
@@ -74,6 +82,7 @@ public final class FixtureActivity extends Activity {
         boolean registered = AppWidgetManager.getInstance(this).getInstalledProviders().stream().anyMatch(
                 info -> info.provider.getClassName().equals(RingsWidget.class.getName()));
         if (!registered) throw new AssertionError();
+        checkWidgetTimer();
         RemoteViews remote = RingsWidget.views(this, vault.load());
         FrameLayout parent = new FrameLayout(this);
         View widget = remote.apply(this, parent);
@@ -88,5 +97,26 @@ public final class FixtureActivity extends Activity {
         }
         parent.addView(widget);
         setContentView(parent);
+    }
+
+    private void checkWidgetTimer() {
+        RefreshJob.schedule(this);
+        if (RefreshJob.widgetTimerExists(this)) throw new AssertionError();
+        AppWidgetHost host = new AppWidgetHost(this, 42);
+        int id = host.allocateAppWidgetId();
+        try {
+            ComponentName provider = new ComponentName(this, RingsWidget.class);
+            if (!AppWidgetManager.getInstance(this).bindAppWidgetIdIfAllowed(id, provider)) throw new AssertionError();
+            Sync.renderLatest(this);
+            if (!RefreshJob.widgetTimerExists(this)) throw new AssertionError();
+            RefreshJob.cancel(this);
+            if (RefreshJob.widgetTimerExists(this)) throw new AssertionError();
+            RefreshJob.schedule(this);
+            if (!RefreshJob.widgetTimerExists(this)) throw new AssertionError();
+        } finally {
+            host.deleteAppWidgetId(id);
+        }
+        new RingsWidget().onDisabled(this);
+        if (RefreshJob.widgetTimerExists(this)) throw new AssertionError();
     }
 }

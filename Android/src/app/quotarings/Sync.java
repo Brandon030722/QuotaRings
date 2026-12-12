@@ -9,6 +9,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 final class Sync {
+    static final long INTERVAL_MS = 5 * 60_000L;
+    static final long COALESCE_MS = 30_000L;
     interface Done { void finish(JSONObject record, String message); }
     private static final ExecutorService worker = Executors.newSingleThreadExecutor();
     private static final Handler main = new Handler(Looper.getMainLooper());
@@ -43,26 +45,34 @@ final class Sync {
         });
     }
 
-    static Future<?> refresh(Context context, Relay incoming, Done done) {
+    static boolean due(JSONObject saved, long now, long minimumAge) {
+        long age = now - saved.optLong("pollStarted");
+        return age < 0 || age >= minimumAge;
+    }
+
+    static Future<?> refresh(Context context, Relay incoming, long minimumAge, Done done) {
         Context app = context.getApplicationContext();
         return worker.submit(() -> {
             Vault vault = new Vault(app);
             JSONObject saved = null;
             String message = "";
+            long now = System.currentTimeMillis();
             try {
                 try { saved = vault.load(); }
                 catch (Exception broken) { if (incoming == null) throw broken; }
-                if (incoming != null || saved != null) {
+                // The persisted job restores the non-waking widget alarm after a reboot, even offline.
+                if (saved != null) RefreshJob.schedule(app);
+                if (incoming != null || (saved != null && due(saved, now, minimumAge))) {
                     Relay relay = incoming != null ? incoming : new Relay(saved.getString("pairing"));
                     long previous = saved != null && relay.pairing.equals(saved.optString("pairing"))
                             ? saved.getJSONObject("snapshot").getLong("sent") : 0;
-                    JSONObject next = new JSONObject().put("pairing", relay.pairing)
+                    JSONObject next = new JSONObject().put("pairing", relay.pairing).put("pollStarted", now)
                             .put("snapshot", relay.read(previous));
                     if (Thread.currentThread().isInterrupted()) return;
                     synchronized (Sync.class) {
                         vault.save(next);
                         saved = next;
-                        RefreshJob.schedule(app);
+                        if (incoming != null) RefreshJob.schedule(app);
                     }
                     message = incoming == null ? "已获取最近一次读数" : "已连接这台 Mac";
                 }
@@ -70,7 +80,7 @@ final class Sync {
                 if (Thread.currentThread().isInterrupted()) return;
                 if (saved != null && incoming == null) {
                     synchronized (Sync.class) {
-                        try { vault.save(saved.put("offline", true)); } catch (Exception ignored) {}
+                        try { vault.save(saved.put("offline", true).put("pollStarted", now)); } catch (Exception ignored) {}
                     }
                 }
                 message = incoming != null ? "配对未完成，请检查网络并在 Mac 重新显示配对码。"

@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 
 @MainActor
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -54,12 +55,13 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.acceptsMouseMovedEvents = true
-        panel.hasShadow = true
+        panel.hasShadow = false
         panel.isMovableByWindowBackground = false
         panel.animationBehavior = .none
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         applyLevel()
-        card.style = defaults.bool(forKey: "compact") ? .compact : .wide
+        let previousLayout: CardLayout = defaults.bool(forKey: "compact") ? .compact : .standard
+        card.style = defaults.string(forKey: "cardLayout").flatMap(CardLayout.init(rawValue:)) ?? previousLayout
         changeSize(max(1, defaults.double(forKey: "scale")))
         if let location = defaults.string(forKey: "origin") {
             var point = NSPointFromString(location)
@@ -93,6 +95,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         render()
         panel.orderFrontRegardless()
         monitor.start()
+        do {
+            try SyncSession.migrateRelay()
+        } catch {
+            alert("手机同步间隔未能更新", info: "请在系统设置中检查 Quota Rings 的后台权限，然后重新打开应用。").runModal()
+        }
         phoneSetup.showOnce(defaults: defaults)
         if CommandLine.arguments.contains("--updated") { updates.show(updated: true) }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(refresh),
@@ -351,7 +358,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(menu, "最近使用的模型排在首位", #selector(follow), checked: defaults.bool(forKey: "follow"))
         let display = branch(menu, "桌面显示")
         add(display, "保持置顶", #selector(toggleLevel), checked: defaults.bool(forKey: "float"))
-        add(display, "加宽四环", #selector(toggleWidth), checked: card.style == .wide)
+        for layout in CardLayout.allCases {
+            add(display, layout.title, #selector(selectLayout(_:)), object: layout.rawValue, checked: card.style == layout)
+        }
+        display.addItem(.separator())
         add(display, "移到当前屏幕左上角", #selector(restorePosition))
         add(display, "恢复自动排列", #selector(resetSlots))
         display.addItem(.separator())
@@ -361,6 +371,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         add(menu, panel.isVisible ? "隐藏小组件" : "显示小组件", #selector(toggleVisible))
         menu.addItem(.separator())
+        let login = SMAppService.mainApp.status
+        let startup = add(menu, "开机自启动", #selector(toggleStartup), checked: login == .enabled)
+        if login == .requiresApproval {
+            startup.state = .mixed
+            startup.toolTip = "在系统设置中允许登录时打开，或取消申请。"
+        }
         add(menu, "检查更新…", #selector(checkForUpdates))
         add(menu, "退出 Quota Rings", #selector(quit)).keyEquivalent = "q"
     }
@@ -368,6 +384,28 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func refresh() { monitor.refresh() }
     @objc private func connectPhone() { phoneSetup.show() }
     @objc private func checkForUpdates() { updates.show() }
+    @objc private func toggleStartup() {
+        let service = SMAppService.mainApp
+        do {
+            if service.status == .enabled {
+                try service.unregister()
+                return
+            }
+            if service.status != .requiresApproval { try service.register() }
+            if service.status == .requiresApproval {
+                let prompt = alert("请允许登录时打开", info: "在「系统设置 → 通用 → 登录项与扩展」中允许 Quota Rings 登录时打开。")
+                prompt.addButton(withTitle: "打开系统设置")
+                prompt.addButton(withTitle: "取消自启动")
+                if prompt.runModal() == .alertFirstButtonReturn {
+                    SMAppService.openSystemSettingsLoginItems()
+                } else {
+                    try service.unregister()
+                }
+            }
+        } catch {
+            alert("未能更改开机自启动", info: error.localizedDescription).runModal()
+        }
+    }
     @objc private func quit() { NSApp.terminate(nil) }
 
     @objc private func showHistory() {
@@ -459,9 +497,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         constrain()
         render()
     }
-    @objc private func toggleWidth() {
-        card.style = card.style == .wide ? .compact : .wide
-        defaults.set(card.style == .compact, forKey: "compact")
+    @objc private func selectLayout(_ item: NSMenuItem) {
+        guard let key = item.representedObject as? String, let layout = CardLayout(rawValue: key) else { return }
+        card.style = layout
+        defaults.set(key, forKey: "cardLayout")
         changeSize(defaults.double(forKey: "scale"))
         constrain()
         render()

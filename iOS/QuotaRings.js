@@ -327,7 +327,8 @@ async function showWidget(shown, placeholder, warning) {
   caption.font = Font.mediumSystemFont(10)
   caption.textColor = new Color("#ffffff", .75)
   widget.addSpacer()
-  widget.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000)
+  // Scriptable passes this earliest refresh time to iOS, which decides when to run.
+  widget.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000)
   Script.setWidget(widget)
   if (config.runsInApp) await widget.presentMedium()
 }

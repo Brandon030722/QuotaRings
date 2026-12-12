@@ -325,7 +325,7 @@ private struct SetupView: View {
                 Button(setup.connected || setup.busy ? "完成" : "暂时跳过", action: close)
                     .keyboardShortcut(.cancelAction)
             }
-            Text("Mac 在线时每 10 分钟发送一次加密读数。ntfy.sh 可见网络地址、时间和随机频道名。手机的后台刷新由系统安排。")
+            Text("Mac 每 5 分钟检查，变化时加密发送，余量不足时降频。ntfy.sh 可见网络地址、时间和随机频道名。手机后台刷新由系统安排。")
                 .foregroundStyle(.secondary).font(.system(size: 12)).lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
         }

@@ -42,17 +42,27 @@ enum SyncSession {
         } catch { throw SyncError.noReading }
     }
 
-    static func recordSuccess() throws {
-        try Data().write(to: lastUpdate, options: .atomic)
+    static func recordSuccess(_ delivery: Delivery) throws {
+        try JSONEncoder().encode(delivery).write(to: lastUpdate, options: .atomic)
         try? fm.removeItem(at: failure)
     }
 
-    static func send() async throws {
+    static func send(automatic: Bool = false) async throws {
+        // The desktop refresh button and launchd sender run in separate processes.
+        let descriptor = open(folder.path, O_RDONLY)
+        guard descriptor >= 0 else { throw SyncError.local }
+        defer { close(descriptor) }
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+            if automatic { return }
+            throw SyncError.busy
+        }
         let pair = try link()
         let data = try read(from: folder)
+        if automatic, let previous = try? JSONDecoder().decode(Delivery.self, from: Data(contentsOf: lastUpdate)),
+           !previous.shouldSend(try data.fingerprint(), at: Date()) { return }
         guard try link().channel == pair.channel else { return }
-        try await Transport.send(data, to: pair)
-        if (try? link().channel) == pair.channel { try recordSuccess() }
+        let delivery = try await Transport.send(data, to: pair)
+        if (try? link().channel) == pair.channel { try recordSuccess(delivery) }
     }
 
     static func prepare() throws {
@@ -68,23 +78,61 @@ enum SyncSession {
         }
     }
 
-    static func start(_ pair: Link) async throws {
-        guard !fm.fileExists(atPath: pairingFile.path) else { throw SyncError.local }
-        let reading = try read(from: Bundle.main.resourceURL!)
-        try prepare()
-        try await Transport.send(reading, to: pair)
+    static func agentDefinition() throws -> Data {
         let definition: [String: Any] = [
             "Label": label,
             "ProgramArguments": [folder.appendingPathComponent("QuotaSender").path],
-            "StartInterval": 600,
+            "StartInterval": Delivery.interval,
             "RunAtLoad": true,
             "ProcessType": "Background",
         ]
-        let plist = try PropertyListSerialization.data(fromPropertyList: definition, format: .xml, options: 0)
+        return try PropertyListSerialization.data(fromPropertyList: definition, format: .xml, options: 0)
+    }
+
+    // Migrate only an existing Quota Rings relay. Never enable a disabled job or create a pairing.
+    static func migrateRelay() throws {
+        guard fm.fileExists(atPath: agent.path), fm.fileExists(atPath: pairingFile.path) else { return }
+        let previous = try Data(contentsOf: agent)
+        guard var plist = try PropertyListSerialization.propertyList(from: previous, format: nil) as? [String: Any],
+              plist["Label"] as? String == label,
+              plist["ProgramArguments"] as? [String] == [folder.appendingPathComponent("QuotaSender").path],
+              plist["Disabled"] as? Bool != true,
+              plist["StartInterval"] as? Int == 600 else { return }
+        let service = domain + "/" + label
+        guard (try? run("/bin/launchctl", ["print", service])) != nil else { return }
+        _ = try link()
+        plist["StartInterval"] = Delivery.interval
+        let replacement = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        let sender = folder.appendingPathComponent("QuotaSender")
+        let previousSender = try Data(contentsOf: sender)
+        let newSender = try Data(contentsOf: Bundle.main.resourceURL!.appendingPathComponent("QuotaSender"))
+        func replaceSender(_ data: Data) throws {
+            try data.write(to: sender, options: .atomic)
+            try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: sender.path)
+        }
+        try run("/bin/launchctl", ["bootout", service])
+        do {
+            try replaceSender(newSender)
+            try replacement.write(to: agent, options: .atomic)
+            try run("/bin/launchctl", ["bootstrap", domain, agent.path])
+        } catch {
+            try replaceSender(previousSender)
+            try previous.write(to: agent, options: .atomic)
+            try run("/bin/launchctl", ["bootstrap", domain, agent.path])
+            throw error
+        }
+    }
+
+    static func start(_ pair: Link) async throws {
+        guard !fm.fileExists(atPath: pairingFile.path) else { throw SyncError.local }
+        let reading = try read(from: Bundle.main.resourceURL!)
+        let plist = try agentDefinition()
+        try prepare()
+        let delivery = try await Transport.send(reading, to: pair)
         do {
             try JSONEncoder().encode(pair).write(to: pairingFile, options: .atomic)
             try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: pairingFile.path)
-            try recordSuccess()
+            try recordSuccess(delivery)
             try plist.write(to: agent, options: .atomic)
             try run("/bin/launchctl", ["bootstrap", domain, agent.path])
         } catch {

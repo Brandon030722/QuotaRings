@@ -34,6 +34,8 @@ path = ET.parse("OpenAI-Blossom.svg").getroot()[0].attrib["d"]
     'android:pathData="' + path + '"/></vector>')
 manifest = Path("Android/AndroidManifest.xml").read_text()
 if mode == "test":
+    # The fixture tests cached data and must never contact the live relay.
+    manifest = manifest.replace('<uses-permission android:name="android.permission.INTERNET" />', '')
     manifest = manifest.replace("<application ", '<application android:debuggable="true" ')
     manifest = manifest.replace("</application>", '<activity android:name=".FixtureActivity" android:exported="true"/></application>')
 (stage / "AndroidManifest.xml").write_text(manifest)

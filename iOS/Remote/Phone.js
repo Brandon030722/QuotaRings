@@ -62,7 +62,7 @@ async function connect(link) {
 async function confirmPair(link) {
   const confirmation = new Alert()
   confirmation.title = "连接这台 Mac？"
-  confirmation.message = "确认后 Mac 每 10 分钟向 ntfy.sh 发送加密的四环读数。请保持两端窗口打开，等待首次连接。"
+  confirmation.message = "新版 Mac 每 5 分钟检查一次，读数变化时加密发送到 ntfy.sh，无变化时定期补发。小组件由 iOS 安排刷新。首次连接请保持两端窗口打开。"
   confirmation.addAction("连接")
   confirmation.addCancelAction("取消")
   if (await confirmation.presentAlert() !== 0) return

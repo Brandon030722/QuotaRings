@@ -10,6 +10,23 @@ import android.widget.RemoteViews;
 import org.json.JSONObject;
 
 public final class RingsWidget extends AppWidgetProvider {
+    @Override public void onReceive(Context context, Intent intent) {
+        if (RefreshJob.TICK.equals(intent.getAction())) {
+            RefreshJob.requestWidgetUpdate(context);
+            return;
+        }
+        super.onReceive(context, intent);
+    }
+
+    @Override public void onDisabled(Context context) {
+        RefreshJob.cancelWidgetUpdates(context);
+    }
+
+    static boolean installed(Context context) {
+        return AppWidgetManager.getInstance(context)
+                .getAppWidgetIds(new ComponentName(context, RingsWidget.class)).length > 0;
+    }
+
     @Override public void onUpdate(Context context, AppWidgetManager manager, int[] widgets) {
         PendingResult pending = goAsync();
         Sync.updateWidget(context, pending::finish);
@@ -27,10 +44,8 @@ public final class RingsWidget extends AppWidgetProvider {
     }
 
     static void render(Context context, JSONObject record) {
-        AppWidgetManager manager = AppWidgetManager.getInstance(context);
-        ComponentName component = new ComponentName(context, RingsWidget.class);
-        if (manager.getAppWidgetIds(component).length > 0) {
-            manager.updateAppWidget(component, views(context, record));
-        }
+        if (!installed(context)) return;
+        AppWidgetManager.getInstance(context).updateAppWidget(
+                new ComponentName(context, RingsWidget.class), views(context, record));
     }
 }

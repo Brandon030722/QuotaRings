@@ -19,19 +19,45 @@ struct RingSlot: Equatable {
     }
 }
 
-enum CardLayout {
-    case wide, compact
-    var size: NSSize { self == .wide ? NSSize(width: 428, height: 128) : NSSize(width: 214, height: 102) }
-    var centers: [CGFloat] { self == .wide ? [61, 163, 265, 367] : [31.5, 81.9, 132, 182.2] }
-    var radius: CGFloat { self == .wide ? 21 : 16.5 }
+enum CardLayout: String, CaseIterable {
+    case standard, wide, compact
+
+    var title: String {
+        switch self {
+        case .standard: return "标准 · 344 × 164"
+        case .wide: return "加宽 · 428 × 128"
+        case .compact: return "紧凑 · 214 × 102"
+        }
+    }
+
+    var size: NSSize {
+        switch self {
+        case .standard: return NSSize(width: 344, height: 164)
+        case .wide: return NSSize(width: 428, height: 128)
+        case .compact: return NSSize(width: 214, height: 102)
+        }
+    }
+
+    var centers: [CGFloat] {
+        switch self {
+        case .standard: return [51, 131.7, 212.3, 293]
+        case .wide: return [61, 163, 265, 367]
+        case .compact: return [31.5, 81.9, 132, 182.2]
+        }
+    }
+    var radius: CGFloat { size.height * 0.164 }
+    var ringY: CGFloat { self == .wide ? 51.5 : size.height * 0.405 }
+    var ringScale: CGFloat { self == .standard ? 1.6 : (self == .wide ? 1.5 : 1) }
+    var hitRadius: CGFloat { (centers[3] - centers[0]) / 6 }
 }
 
 final class GlassCard: NSView, NSViewToolTipOwner {
-    static let base = CardLayout.wide.size
-    var style = CardLayout.wide {
+    static let base = CardLayout.standard.size
+    var style = CardLayout.standard {
         didSet { drawing.style = style; needsLayout = true }
     }
-    private let glass = NSVisualEffectView()
+    private let backdrop = NSView()
+    private let glass: NSView
     private let drawing = RingDrawing()
     private var tracking: NSTrackingArea?
     private var dragStart: NSPoint?
@@ -50,16 +76,31 @@ final class GlassCard: NSView, NSViewToolTipOwner {
     var moving: (() -> Void)?
     var selected: Int? { didSet { drawing.selected = selected } }
 
+    private static func makeGlass() -> NSView {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            let surface = NSGlassEffectView()
+            surface.style = .clear
+            surface.contentView = NSView()
+            return surface
+        }
+        #endif
+        let surface = NSVisualEffectView()
+        surface.material = .hudWindow
+        surface.blendingMode = .behindWindow
+        surface.state = .active
+        surface.wantsLayer = true
+        surface.layer?.masksToBounds = true
+        surface.layer?.cornerCurve = .continuous
+        return surface
+    }
+
     override init(frame: NSRect) {
+        glass = Self.makeGlass()
         super.init(frame: frame)
         glass.appearance = NSAppearance(named: .darkAqua)
-        glass.material = .hudWindow
-        glass.blendingMode = .behindWindow
-        glass.state = .active
-        glass.wantsLayer = true
-        glass.layer?.masksToBounds = true
-        glass.layer?.cornerCurve = .continuous
-        addSubview(glass)
+        backdrop.addSubview(glass)
+        addSubview(backdrop)
         addSubview(drawing)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
@@ -70,8 +111,18 @@ final class GlassCard: NSView, NSViewToolTipOwner {
 
     override func layout() {
         super.layout()
-        glass.frame = bounds
-        glass.layer?.cornerRadius = style.radius * bounds.width / style.size.width
+        backdrop.frame = bounds
+        let radius = style.radius * bounds.width / style.size.width
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), let surface = glass as? NSGlassEffectView {
+            // Scale only the material so the wallpaper retains the fine detail of a desktop widget.
+            let factor: CGFloat = 6
+            backdrop.bounds.size = NSSize(width: bounds.width * factor, height: bounds.height * factor)
+            surface.cornerRadius = radius * factor
+        }
+        #endif
+        glass.frame = backdrop.bounds
+        if glass is NSVisualEffectView { glass.layer?.cornerRadius = radius }
         drawing.frame = bounds
         drawing.needsDisplay = true
         window?.invalidateShadow()
@@ -87,7 +138,7 @@ final class GlassCard: NSView, NSViewToolTipOwner {
     private func installTips() {
         removeAllToolTips()
         let scale = bounds.width / style.size.width
-        let half: CGFloat = style == .wide ? 45 : 24
+        let half = style.hitRadius - 1
         for x in style.centers {
             let rect = NSRect(x: (x - half) * scale, y: 8 * scale, width: 2 * half * scale, height: bounds.height - 16 * scale)
             addToolTip(rect, owner: self, userData: nil)
@@ -100,7 +151,10 @@ final class GlassCard: NSView, NSViewToolTipOwner {
     private func index(at point: NSPoint) -> Int? {
         guard bounds.contains(point) else { return nil }
         let x = point.x * style.size.width / bounds.width
-        return style.centers.firstIndex { abs(x - $0) <= (style == .wide ? 50.9 : 25) }
+        let centers = style.centers
+        guard let index = centers.indices.min(by: { abs(x - centers[$0]) < abs(x - centers[$1]) }),
+              abs(x - centers[index]) <= style.hitRadius + 0.5 else { return nil }
+        return index
     }
 
     override func updateTrackingAreas() {
@@ -220,7 +274,7 @@ final class GlassCard: NSView, NSViewToolTipOwner {
 private final class RingDrawing: NSView {
     private static let blossom = Bundle.main.url(forResource: "OpenAI-Blossom", withExtension: "svg")
         .flatMap(NSImage.init(contentsOf:))
-    var style = CardLayout.wide
+    var style = CardLayout.standard
     private(set) var slots: [RingSlot] = []
     var dragging: Int? { didSet { needsDisplay = true } }
     var selected: Int? { didSet { needsDisplay = true } }
@@ -300,17 +354,12 @@ private final class RingDrawing: NSView {
         ctx.saveGState()
         ctx.addPath(shape)
         ctx.clip()
-        let tint = NSColor(srgbRed: 0.12, green: 0.13, blue: 0.14, alpha: 0.22)
-        ctx.setFillColor(tint.cgColor)
-        ctx.fill(rect)
-        let glaze = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                               colors: [NSColor.white.withAlphaComponent(0.035).cgColor,
-                                        NSColor.white.withAlphaComponent(0).cgColor,
-                                        NSColor.white.withAlphaComponent(0.028).cgColor] as CFArray,
-                               locations: [0, 0.55, 1])!
-        ctx.drawLinearGradient(glaze, start: .zero, end: CGPoint(x: rect.width, y: rect.height), options: [.drawsAfterEndLocation])
+        let highlight = NSColor(srgbRed: 1, green: 0.91, blue: 0.74, alpha: 1)
+        let sheen = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                               colors: [0.01, 0.015, 0.12].map { highlight.withAlphaComponent($0).cgColor } as CFArray,
+                               locations: [0, 0.32, 0.86])!
+        ctx.drawLinearGradient(sheen, start: .zero, end: CGPoint(x: 0, y: rect.height), options: .drawsAfterEndLocation)
         ctx.restoreGState()
-
         // The hairline follows the glass perimeter, with brighter reflections at the shoulders.
         ctx.saveGState()
         ctx.addPath(shape)
@@ -318,7 +367,7 @@ private final class RingDrawing: NSView {
         ctx.replacePathWithStrokedPath()
         ctx.clip()
         let rim = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                             colors: [0.115, 0.042, 0.033, 0.055].map { NSColor.white.withAlphaComponent($0).cgColor } as CFArray,
+                             colors: [0.12, 0.10, 0.08, 0.41].map { NSColor.white.withAlphaComponent($0).cgColor } as CFArray,
                              locations: [0, 0.17, 0.72, 1])!
         ctx.drawLinearGradient(rim, start: .zero, end: CGPoint(x: 4, y: rect.height), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
         ctx.restoreGState()
@@ -328,17 +377,22 @@ private final class RingDrawing: NSView {
             defer { ctx.restoreGState() }
             let hover = comparing ? 1 : max(lift[idx], selected == idx ? 1 : 0)
             let wide = style == .wide
-            let center = CGPoint(x: x, y: (wide ? 51.5 : 41.3) - 3 * hover)
-            if hover > 0.01, wide, slots.indices.contains(idx) {
+            let center = CGPoint(x: x, y: style.ringY - 3 * hover)
+            if hover > 0.01, style != .compact, slots.indices.contains(idx) {
                 let caption = slots[idx].caption as NSString
+                let paragraph = NSMutableParagraphStyle()
+                paragraph.alignment = .center
+                paragraph.lineBreakMode = .byTruncatingTail
                 let attrs: [NSAttributedString.Key: Any] = [
                     .font: NSFont.systemFont(ofSize: 10.5, weight: .medium),
+                    .paragraphStyle: paragraph,
                     .foregroundColor: NSColor.white.withAlphaComponent(0.86 * hover)
                 ]
-                caption.draw(at: CGPoint(x: x - caption.size(withAttributes: attrs).width / 2, y: 105), withAttributes: attrs)
+                let half = style.hitRadius - 1
+                caption.draw(in: CGRect(x: x - half, y: wide ? 105 : 135, width: 2 * half, height: 16), withAttributes: attrs)
             }
             if dragging == idx { ctx.setAlpha(0.38) }
-            let scale = (wide ? 1.5 : 1) * (1 + 0.065 * hover)
+            let scale = style.ringScale * (1 + 0.065 * hover)
             ctx.translateBy(x: x, y: center.y)
             ctx.scaleBy(x: scale, y: scale)
             ctx.translateBy(x: -x, y: -center.y)
@@ -350,9 +404,9 @@ private final class RingDrawing: NSView {
                 ctx.setLineWidth(1.25 - 0.7 * t)
                 ctx.strokeEllipse(in: circle.insetBy(dx: -radius, dy: -radius))
             }
-            ctx.setLineWidth(3.9)
+            ctx.setLineWidth(style == .standard ? 3.75 : 3.9)
             ctx.setLineCap(.round)
-            ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.125 + 0.13 * hover).cgColor)
+            ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.115 + 0.13 * hover).cgColor)
             ctx.strokeEllipse(in: circle)
             guard idx < slots.count, slots[idx].fraction != nil, let text = slots[idx].text else {
                 if hover > 0.01 && !comparing {
@@ -370,7 +424,7 @@ private final class RingDrawing: NSView {
             let slot = slots[idx]
             ctx.saveGState()
             if slot.dim { ctx.setAlpha(0.5) }
-            let green = NSColor(srgbRed: 0.23, green: 0.86, blue: 0.39, alpha: 1)
+            let green = NSColor(srgbRed: 48/255, green: 209/255, blue: 88/255, alpha: 1)
             let color = fraction > 0.2 ? green : (fraction > 0.1 ? NSColor.systemYellow : NSColor.systemRed)
             if hover > 0.01 { ctx.setShadow(offset: .zero, blur: 5, color: color.withAlphaComponent(0.4 * hover).cgColor) }
             ctx.setStrokeColor(color.cgColor)
@@ -388,9 +442,9 @@ private final class RingDrawing: NSView {
                 timer?.draw(in: CGRect(x: x - 8, y: center.y - 8, width: 16, height: 16), from: .zero,
                             operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             } else { drawIcon(slot.source, center, ctx) }
-            var size: CGFloat = 10.5
+            var size: CGFloat = style == .standard ? 10 : 10.5
             var attributes: [NSAttributedString.Key: Any] = [
-                .foregroundColor: NSColor.white.withAlphaComponent(0.94),
+                .foregroundColor: NSColor.white.withAlphaComponent(0.85),
                 .font: NSFont.systemFont(ofSize: size, weight: .medium),
                 .kern: -0.25
             ]
@@ -412,7 +466,7 @@ private final class RingDrawing: NSView {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.translateBy(x: center.x, y: center.y)
-        let white = NSColor.white.withAlphaComponent(0.95)
+        let white = NSColor.white.withAlphaComponent(0.85)
         ctx.setFillColor(white.cgColor)
         ctx.setStrokeColor(white.cgColor)
         switch source {
@@ -437,7 +491,7 @@ private final class RingDrawing: NSView {
         case .codex:
             // The official artwork has a half-width mark centered in transparent clear space.
             Self.blossom?.draw(in: CGRect(x: -21.5, y: -21.5, width: 43, height: 43), from: .zero,
-                               operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+                               operation: .sourceOver, fraction: 0.85, respectFlipped: true, hints: nil)
         case .gateway:
             let nodes = [CGPoint(x: 0, y: -6), CGPoint(x: -6.2, y: 4.7), CGPoint(x: 6.2, y: 4.7)]
             ctx.setLineWidth(1.7)
