@@ -12,7 +12,7 @@ using Map = System.Collections.Generic.Dictionary<string, object>;
 
 [assembly: AssemblyTitle("Quota Rings")]
 [assembly: AssemblyProduct("Quota Rings")]
-[assembly: AssemblyVersion("1.6.1.0")]
+[assembly: AssemblyVersion("1.6.3.0")]
 [assembly: System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)]
 
 namespace QuotaRings

@@ -1,8 +1,41 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#222B30" android:pathData="M26,4H82Q104,4 104,26V82Q104,104 82,104H26Q4,104 4,82V26Q4,4 26,4Z"/>
-    <path android:strokeColor="#526367" android:strokeWidth="5" android:fillColor="#00000000"
-        android:pathData="M36,22a14,14 0,1 0,0.01,0M72,22a14,14 0,1 0,0.01,0M36,58a14,14 0,1 0,0.01,0M72,58a14,14 0,1 0,0.01,0"/>
-    <path android:strokeColor="#51E580" android:strokeWidth="5" android:strokeLineCap="round" android:fillColor="#00000000"
-        android:pathData="M36,22A14,14 0,1 1,22,36M72,22A14,14 0,1 1,62,46M36,58A14,14 0,1 1,28,60.5M72,58A14,14 0,1 1,72,86"/>
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="1000" android:viewportHeight="1000">
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M260.8,40H739.2A220.8,220.8 0,0 1,960,260.8V739.2A220.8,220.8 0,0 1,739.2,960H260.8A220.8,220.8 0,0 1,40,739.2V260.8A220.8,220.8 0,0 1,260.8,40Z" />
+
+    <!-- Move the clockwise sweep's seam from three o'clock into the gap at twelve. -->
+    <group android:pivotX="500" android:pivotY="500" android:rotation="-90">
+        <path android:strokeWidth="115.92" android:strokeLineCap="butt"
+            android:pathData="M766.489,512.88A266.8,266.8 0,1 1,766.489,487.12">
+            <aapt:attr name="android:strokeColor">
+                <gradient android:type="sweep" android:centerX="500" android:centerY="500">
+                    <item android:offset="0" android:color="#C0C0C0" />
+                    <item android:offset="0.008" android:color="#B5B5B5" />
+                    <item android:offset="0.016" android:color="#ACACAC" />
+                    <item android:offset="0.025" android:color="#A3A3A3" />
+                    <item android:offset="0.0375" android:color="#989898" />
+                    <item android:offset="0.05" android:color="#8F8F8F" />
+                    <item android:offset="0.065" android:color="#868686" />
+                    <item android:offset="0.08" android:color="#7F7F7F" />
+                    <item android:offset="0.1" android:color="#777777" />
+                    <item android:offset="0.125" android:color="#707070" />
+                    <item android:offset="0.15" android:color="#6A6A6A" />
+                    <item android:offset="0.2" android:color="#616161" />
+                    <item android:offset="0.25" android:color="#5A5A5A" />
+                    <item android:offset="0.35" android:color="#4C4C4C" />
+                    <item android:offset="0.45" android:color="#404040" />
+                    <item android:offset="0.55" android:color="#343434" />
+                    <item android:offset="0.65" android:color="#282828" />
+                    <item android:offset="0.75" android:color="#1D1D1D" />
+                    <item android:offset="0.85" android:color="#131313" />
+                    <item android:offset="0.9" android:color="#0E0E0E" />
+                    <item android:offset="0.95" android:color="#0A0A0A" />
+                    <item android:offset="0.98" android:color="#070707" />
+                    <item android:offset="1" android:color="#060606" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
 </vector>
