@@ -99,7 +99,7 @@ Mac 版内置配对引导和手机脚本。右键桌面四环或点菜单栏圆�
 
 1. iPhone 安装并打开 [Scriptable](https://apps.apple.com/cn/app/scriptable/id1405459188)。在 Mac 引导中点「隔空投送」，把 `QuotaRingsGo.js` 存入手机「文件 → iCloud 云盘 → Scriptable」。
 2. 在手机脚本列表里确认名称为 **QuotaRingsGo**。Mac 点「生成配对码」，用 iPhone 相机扫码，在 Scriptable 点「连接」。
-3. 长按 iPhone 主屏幕空白处，添加中号 Scriptable 小组件。长按组件，选择「编辑小组件」，将脚本设为 **QuotaRingsGo**。
+3. 长按 iPhone 主屏幕空白处，添加中号 Scriptable 小组件。长按组件，选择「编辑小组件」。**Script** 选已配对的新版 **QuotaRingsGo**，**When Interacting** 选 **Run Script**，**Parameter** 留空。[有多个同名脚本时怎么选](iOS/README.md#widget-settings)
 
 手机确认后，Mac 会通过 ntfy.sh 发送端到端加密的四环快照。脚本请求最早 5 分钟后刷新，iOS 可能延后执行。支持交互的扫码版可以轻点四环直接刷新。运行脚本可分别查看组件运行、Mac 发送和手动刷新的记录。[排查刷新延迟](iOS/README.md#只有手动刷新时才看到更新)。升级时用新版脚本覆盖手机上同名的 QuotaRingsGo.js，原有配对可以沿用。配对码包含私密连接信息，请只用自己的手机扫描。
 

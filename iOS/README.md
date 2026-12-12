@@ -34,9 +34,19 @@
 
 如果相机无法打开脚本，在 Mac 点「复制配对链接」，通过自己的设备安全传递链接。在 iPhone 里运行 **QuotaRingsGo**，点「粘贴配对链接」，输入链接并确认。推荐直接扫码，尤其是两个 Apple 账户不同的情况。
 
+<a id="widget-settings"></a>
+
 ## 第四步　添加到主屏幕
 
-长按 iPhone 主屏幕的空白位置，选择「编辑 → 添加小组件」或点左上角的「＋」。搜索 **Scriptable**，选中号横向组件并添加。长按刚添加的组件，选择「编辑小组件」，在 **Script** 一栏选 **QuotaRingsGo**。如果已有中号 Scriptable 小组件，可以直接改选脚本。[Scriptable 官方指南](https://scriptable.app/docs/first-widget/)
+长按 iPhone 主屏幕的空白位置，选择「编辑 → 添加小组件」或点左上角的「＋」。搜索 **Scriptable**，选中号横向组件并添加。已有组件可以直接长按，选择「编辑小组件」。[Scriptable 官方指南](https://scriptable.app/docs/first-widget/)
+
+| 设置项 | 怎么选 |
+| --- | --- |
+| **Script** | 选已配对的新版 `QuotaRingsGo`。如果有多份，在 Scriptable 中运行准备选的那份，确认菜单顶部有「组件运行」和「Mac 发送」。已配对的 `QuotaRingsGo 4` 等带编号副本也可以使用，编号不代表版本。 |
+| **When Interacting** | 点 **Open App**，选 **Run Script**。这样点空白处也能进入脚本。支持交互的版本可以直接点圆环刷新。 |
+| **Parameter** | 留空。这里不需要填时间、密钥或配对链接。 |
+
+点面板外的空白处退出编辑，回到主屏幕轻点圆环。可以在脚本菜单里查看「手动刷新」时间。点按设置只影响交互，后台刷新由 iOS 安排。[Scriptable 点按选项](https://apps.apple.com/cn/app/scriptable/id1405459188)
 
 ## 背景与磨砂
 
@@ -60,7 +70,7 @@
 
 ## 只有手动刷新时才看到更新
 
-请先更新 [Scriptable](https://apps.apple.com/cn/app/scriptable/id1405459188) 和扫码版脚本。在主屏幕长按组件，确认选中的是 `QuotaRingsGo`。下次出现延迟时，在 Scriptable 中运行脚本，先看菜单顶部的时间，再决定是否手动刷新。
+请先更新 [Scriptable](https://apps.apple.com/cn/app/scriptable/id1405459188) 和扫码版脚本。在主屏幕长按组件，确认选中的是刚更新的那份脚本。下次出现延迟时，在 Scriptable 中运行同一份脚本，先看菜单顶部的时间，再决定是否手动刷新。
 
 | 菜单记录 | 如何判断 |
 | --- | --- |

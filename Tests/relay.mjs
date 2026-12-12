@@ -62,7 +62,7 @@ const historyName = "QuotaRingsGo-refresh.json"
 const history = () => JSON.parse(disk.get(historyName))
 let answer = -1, rendered, nowMs = Date.now()
 const messages = []
-async function run(incoming, selections, mode = "widget") {
+async function run(incoming, selections, mode = "widget", scriptName = "QuotaRingsGo") {
   rendered = undefined
   const inApp = !!incoming || !!selections || mode === "link"
   // Keep Scriptable's transparent widget path and inspect what is handed to the bitmap renderer.
@@ -115,7 +115,7 @@ async function run(incoming, selections, mode = "widget") {
       }
       async presentMedium() {}
     },
-    Script: { setWidget(widget) { rendered = widget }, name: () => "QuotaRingsGo" },
+    Script: { setWidget(widget) { rendered = widget }, name: () => scriptName },
   })
   if (rendered) assert.equal(rendered.refreshAfterDate.getTime() - nowMs, 300_000)
 }
@@ -154,7 +154,10 @@ await run(null,null,"legacy")
 assert.equal(downloads, count + 3)
 assert.equal(rendered.url, "scriptable:///run/QuotaRingsGo?refresh=1")
 assert.equal(history().widget.result,"ok")
-await run(null,null,"link")
+// A duplicate import must reopen the selected copy, even when the original still exists.
+await run(null, null, "legacy", "QuotaRingsGo 4")
+assert.equal(rendered.url, "scriptable:///run/QuotaRingsGo%204?refresh=1")
+await run(null, null, "link", "QuotaRingsGo 4")
 assert.equal(rendered.rings.length, 4)
 assert.equal(history().manual.result, "ok")
 nowMs += 300000
