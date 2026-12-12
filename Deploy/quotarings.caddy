@@ -1,0 +1,35 @@
+# Imported inside the shared :8080 site. TLS terminates at the upstream proxy.
+@quotarings host quota.youshu-archive.com
+handle @quotarings {
+    root * /opt/quotarings/current
+
+    @quotarings_rejected not method GET HEAD
+    @quotarings_download path /downloads/*
+    @quotarings_versioned {
+        path_regexp qrrelease ^/downloads/v[0-9]+[.][0-9]+[.][0-9]+/[^/]+$
+        file {
+            try_files {path}
+        }
+    }
+
+    # Set the default first. Only existing, versioned artifacts are immutable.
+    route {
+        header {
+            Cache-Control "no-cache"
+            Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+            X-Content-Type-Options nosniff
+            X-Frame-Options DENY
+            Referrer-Policy no-referrer
+            Permissions-Policy "camera=(), microphone=(), geolocation=()"
+        }
+        header @quotarings_rejected Allow "GET, HEAD"
+        respond @quotarings_rejected 405
+
+        header @quotarings_download {
+            Content-Disposition attachment
+            Content-Type application/octet-stream
+        }
+        header @quotarings_versioned Cache-Control "public, max-age=31536000, immutable"
+        file_server
+    }
+}
