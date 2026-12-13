@@ -1,0 +1,32 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Quota Rings 鸿蒙原生客户端与桌面四环卡片"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Quota Rings 主界面"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Quota Rings"
+    },
+    {
+      "name": "form_ability_desc",
+      "value": "Quota Rings 桌面四环服务卡片提供者"
+    },
+    {
+      "name": "form_ability_label",
+      "value": "Quota Rings"
+    },
+    {
+      "name": "widget_display_name",
+      "value": "Quota Rings 四环额度"
+    },
+    {
+      "name": "widget_desc",
+      "value": "在桌面查看 AI 额度与余额四环，支持轻触卡片原地刷新"
+    }
+  ]
+}

@@ -19,9 +19,16 @@ namespace QuotaRings
 
         static Border Tap(UIElement child, Action action, bool active = false, bool round = false)
         {
-            var normal = White(active ? (byte)38 : round ? (byte)17 : (byte)0);
-            var button = new Border { Child = child, Cursor = Cursors.Hand, CornerRadius = new CornerRadius(14), Background = normal };
-            button.MouseEnter += delegate { button.Background = White(54); };
+            var normal = White(active ? (byte)44 : round ? (byte)19 : (byte)0);
+            var button = new Border
+            {
+                Child = child,
+                Cursor = Cursors.Hand,
+                CornerRadius = new CornerRadius(14),
+                Background = normal,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            button.MouseEnter += delegate { button.Background = White(58); };
             button.MouseLeave += delegate { button.Background = normal; };
             button.MouseLeftButtonDown += (s, e) => { e.Handled = true; action(); };
             return button;
@@ -31,10 +38,22 @@ namespace QuotaRings
         {
             var label = Label(text, round ? 16 : 12, active && round ? Mint : Brushes.White, !round);
             label.TextAlignment = TextAlignment.Center;
+            label.HorizontalAlignment = HorizontalAlignment.Center;
+            label.VerticalAlignment = VerticalAlignment.Center;
             var b = Tap(label, action, active, round);
             if (round) b.Width = 26;
-            else b.Padding = new Thickness(6, 0, 6, 0);
+            else b.Padding = new Thickness(8, 0, 8, 0);
             b.Height = 26;
+            return b;
+        }
+
+        static Border IconControl(string iconKind, Action action, bool active = false, string toolTip = null, double iconSize = 12)
+        {
+            Brush ink = active ? Mint : Brushes.White;
+            var b = Tap(GlyphIcon(iconKind, iconSize, ink), action, active, true);
+            b.Width = 26;
+            b.Height = 26;
+            if (!string.IsNullOrEmpty(toolTip)) b.ToolTip = toolTip;
             return b;
         }
 
@@ -63,16 +82,13 @@ namespace QuotaRings
             var source = slots[i];
             var a = values[i];
             var header = new DockPanel { VerticalAlignment = VerticalAlignment.Top, Height = 28 };
-            Right(header, Control("×", () => SelectSlot(-1), true));
-            var pin = Control("\uE718", () => { pinned = !pinned; inspector.Topmost = pinned || Topmost; DrawDetails(); }, true, pinned);
-            ((TextBlock)pin.Child).FontFamily = new FontFamily("Segoe MDL2 Assets");
-            ((TextBlock)pin.Child).FontSize = 12;
-            pin.ToolTip = "固定详情卡";
-            Right(header, pin);
+            Right(header, IconControl("close", () => SelectSlot(-1), false, "关闭", 11));
+            Right(header, IconControl("pin", () => { pinned = !pinned; inspector.Topmost = pinned || Topmost; DrawDetails(); }, pinned, "固定详情卡", 13));
             if (page != "summary")
             {
-                var back = Control("‹", () => Go(page == "day" ? "daily" : "summary"), true);
+                var back = IconControl("back", () => Go(page == "day" ? "daily" : "summary"), false, "返回", 12);
                 back.Margin = new Thickness(0, 0, 8, 0);
+                DockPanel.SetDock(back, Dock.Left);
                 header.Children.Add(back);
             }
             var title = page == "day" ? date + " · 模型明细" : page == "daily" ? "每日用量" :
@@ -81,17 +97,36 @@ namespace QuotaRings
                 page == "models" ? "共用额度的模型" : source.Name;
             header.Children.Add(Label(title, 15, Brushes.White, true));
             sheet.Children.Add(header);
-            var footer = new DockPanel { Height = 27, VerticalAlignment = VerticalAlignment.Bottom };
-            footer.Children.Add(Control("↻", () => Refresh(i), true));
-            Right(footer, Control("…", () => MenuFor(inspector), true));
-            if (a.Updated != 0) Right(footer, Control(page == "trend" ? "额度" : "⌁  趋势",
-                () => Go(page == "trend" ? "summary" : "trend")));
+            var footer = new DockPanel { Height = 28, VerticalAlignment = VerticalAlignment.Bottom };
+            var refreshBtn = IconControl("refresh", () => Refresh(i), false, "立即刷新", 13);
+            DockPanel.SetDock(refreshBtn, Dock.Left);
+            footer.Children.Add(refreshBtn);
+            Right(footer, IconControl("more", () => MenuFor(inspector), false, "更多操作", 13));
+            if (a.Updated != 0)
+            {
+                if (page == "trend")
+                {
+                    Right(footer, Control("额度", () => Go("summary")));
+                }
+                else
+                {
+                    var trendBody = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                    var trendIcon = GlyphIcon("trend", 12, Brushes.White, 1.55);
+                    trendIcon.Margin = new Thickness(0, 0, 4, 0);
+                    trendBody.Children.Add(trendIcon);
+                    trendBody.Children.Add(Label("趋势", 12, Brushes.White, true));
+                    var trendBtn = Tap(trendBody, () => Go("trend"));
+                    trendBtn.Padding = new Thickness(8, 0, 8, 0);
+                    trendBtn.Height = 26;
+                    Right(footer, trendBtn);
+                }
+            }
             if (a.Days.Count > 0) Right(footer, Control(page == "daily" ? "额度" : "每日用量",
-                () => Go(page == "daily" ? "summary" : "daily")), 0);
+                () => Go(page == "daily" ? "summary" : "daily")), a.Updated != 0 ? 2 : 6);
             var stamp = a.Updated > 0 ? "更新于 " + DateTimeOffset.FromUnixTimeSeconds(a.Updated).LocalDateTime.ToString("HH:mm:ss") : "";
             var warning = notices[i] ?? (a.ResetAt <= Sources.Now ? "等待重置确认" : null);
             var info = Label(warning ?? stamp, 11.5, warning == null ? Muted : Brushes.Orange);
-            info.Margin = new Thickness(7, 0, 0, 0);
+            info.Margin = new Thickness(8, 0, 8, 0);
             info.ToolTip = info.Text;
             footer.Children.Add(info);
             sheet.Children.Add(footer);
@@ -144,21 +179,44 @@ namespace QuotaRings
             {
                 countdown = Label(absolute ? a.Reset + " 重置" : Clock(a, false) + " 后重置", 16, Brushes.White, true);
                 var clock = Tap(countdown, () => { absolute = !absolute; DrawDetails(); });
+                clock.HorizontalAlignment = HorizontalAlignment.Left;
                 clock.Margin = new Thickness(0, 5, 0, 5);
                 fields.Children.Add(clock);
             }
             else fields.Children.Add(Label(a.Value >= 100 ? "已满" : "剩余 " + a.Display(), 16, Brushes.White, true));
-            var models = Label((a.Model ?? (a.Models.Count > 0 ? "共用额度的模型" : profile.Name)) + (a.Models.Count > 0 ? "  ›" : ""), 12, Muted);
-            if (a.Models.Count > 0) fields.Children.Add(Tap(models, () => Go("models")));
-            else fields.Children.Add(models);
+            string modelText = a.Model ?? (a.Models.Count > 0 ? "共用额度的模型" : profile.Name);
+            if (a.Models.Count > 0)
+            {
+                var modelRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                modelRow.Children.Add(Label(modelText, 12, Muted));
+                var chev = GlyphIcon("chevron", 10, Muted, 1.5);
+                chev.Margin = new Thickness(4, 0, 0, 0);
+                modelRow.Children.Add(chev);
+                var modelBtn = Tap(modelRow, () => Go("models"));
+                modelBtn.HorizontalAlignment = HorizontalAlignment.Left;
+                fields.Children.Add(modelBtn);
+            }
+            else
+            {
+                fields.Children.Add(Label(modelText, 12, Muted));
+            }
             row.Children.Add(fields);
             stack.Children.Add(row);
             if (a.Meters.Count > 1)
             {
-                var choices = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Margin = new Thickness(0, 10, 0, 0) };
+                var choices = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1 };
                 foreach (var m in a.Meters)
                     choices.Children.Add(Control($"{m.Name}   {m.Value:0}%", () => SetPeriod(i, m.Name), false, a.Label == m.Name));
-                stack.Children.Add(new Border { CornerRadius = new CornerRadius(14), Background = White(15), Child = choices });
+                stack.Children.Add(new Border
+                {
+                    Margin = new Thickness(0, 10, 0, 0),
+                    CornerRadius = new CornerRadius(14),
+                    Background = White(20),
+                    BorderBrush = White(36),
+                    BorderThickness = new Thickness(0.75),
+                    Padding = new Thickness(2),
+                    Child = choices
+                });
             }
             return stack;
         }
@@ -314,7 +372,7 @@ namespace QuotaRings
             for (int i = 0; i < 3; i++) values[i] = new Archive { Updated = Sources.Now, Value = new[] { 84, 96, 65 }[i] };
             values[3] = sample;
             hovering = -1;
-            if (destination == "widget") { Draw(); return this; }
+            if (destination == "widget") { Draw(); cardGlass?.UpdateBackdrop(true); return this; }
             if (destination == "column" || destination == "column-bubble")
             {
                 SelectSlot(-1);
@@ -325,6 +383,7 @@ namespace QuotaRings
                 if (!bubble.IsVisible || bubble.Height != 64 || bubble.Left < WorkArea().Left ||
                     (docked == SnapEdge.Left ? bubble.Left < Left+Width : bubble.Left+bubble.Width > Left))
                     throw new Exception("Side bubble location");
+                cardGlass?.UpdateBackdrop(true);
                 return destination == "column" ? this : bubble;
             }
             if (destination == "bubble")
@@ -340,6 +399,7 @@ namespace QuotaRings
             DrawDetails();
             if (tempDay) sample.Days.Remove(today);
             inspector.Show(); inspector.UpdateLayout();
+            inspectorGlass?.UpdateBackdrop(true);
             return inspector;
         }
     }

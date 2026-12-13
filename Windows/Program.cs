@@ -1,9 +1,11 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text;
 using System.Threading;
 using System.Windows;
 using System.Windows.Media;
@@ -27,7 +29,9 @@ namespace QuotaRings
         [STAThread]
         public static int Main(string[] args)
         {
+            PhoneRelay.EnsureTls();
             bool test = args.Length == 2 && args[0] == "--verify";
+            if (args.Length >= 2 && args[0] == "--relay-fixture") return RunRelayFixture(args);
             if (args.Length == 1 && args[0] == "--claude-status") return ClaudeStatus.Receive();
             try
             {
@@ -167,6 +171,8 @@ namespace QuotaRings
                 throw new Exception("Stored price override");
             ValidateSources(output);
             ValidateStartup();
+            ValidatePhoneSync();
+            ValidateWallpaperBlur();
             ValidateBubbleOutline();
             var app = new Application();
             ValidateUpdateRollback();
@@ -189,10 +195,185 @@ namespace QuotaRings
                 using (var file = File.Create(fileName)) encoder.Save(file);
                 if (page == "update") window.Close();
             }
+            var testMenu = new System.Windows.Controls.ContextMenu();
+            testMenu.Items.Add(new System.Windows.Controls.MenuItem { Header = "手机同步", IsChecked = true });
+            testMenu.Items.Add(new System.Windows.Controls.Separator());
+            FluentTheme.StyleContextMenu(testMenu);
+            var profilePreview = new ProfileForm(null) { Owner = widget };
+            profilePreview.Show();
+            profilePreview.UpdateLayout();
+            var profileBmp = new RenderTargetBitmap((int)profilePreview.ActualWidth, (int)profilePreview.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+            profileBmp.Render(profilePreview);
+            var profileEncoder = new PngBitmapEncoder();
+            profileEncoder.Frames.Add(BitmapFrame.Create(profileBmp));
+            using (var file = File.Create(Path.Combine(Path.GetDirectoryName(output), "Windows-profile.png")))
+                profileEncoder.Save(file);
+            profilePreview.Close();
+            var phonePreview = new PhoneSetupWindow(widget.BuildPhoneSnapshot) { Owner = widget };
+            phonePreview.PreviewForVerify();
+            phonePreview.Show();
+            phonePreview.UpdateLayout();
+            var phoneBmp = new RenderTargetBitmap((int)phonePreview.Width, (int)phonePreview.Height, 96, 96, PixelFormats.Pbgra32);
+            phoneBmp.Render(phonePreview);
+            var phoneEncoder = new PngBitmapEncoder();
+            phoneEncoder.Frames.Add(BitmapFrame.Create(phoneBmp));
+            using (var file = File.Create(Path.Combine(Path.GetDirectoryName(output), "Windows-phone.png")))
+                phoneEncoder.Save(file);
+            phonePreview.Close();
+            ValidateEdgeClamp(widget);
             widget.Close();
             app.Shutdown();
             Directory.Delete(Storage.Folder, true);
             return 0;
+        }
+
+        static void ValidateEdgeClamp(Widget widget)
+        {
+            var rightMost = System.Windows.Forms.Screen.AllScreens
+                .OrderByDescending(s => s.WorkingArea.Right)
+                .First();
+            int px = rightMost.WorkingArea.Left + rightMost.WorkingArea.Width / 2;
+            int py = rightMost.WorkingArea.Top + rightMost.WorkingArea.Height / 2;
+            Point clamped = widget.ClampDragPositionForTest(100000, -100000, px, py);
+            var src = PresentationSource.FromVisual(widget);
+            double scaleX = src?.CompositionTarget != null ? src.CompositionTarget.TransformFromDevice.M11 : 1.0;
+            double scaleY = src?.CompositionTarget != null ? src.CompositionTarget.TransformFromDevice.M22 : 1.0;
+            double rightEdge = rightMost.WorkingArea.Right / scaleX;
+            double topEdge = rightMost.WorkingArea.Top / scaleY;
+            if (clamped.X + widget.Width > rightEdge - 1.5 || clamped.Y < topEdge + 1.5)
+                throw new Exception("Outer screen clamp failed");
+        }
+
+        static byte[] HexToBytes(string hex)
+        {
+            if (string.IsNullOrEmpty(hex) || hex.Length % 2 != 0) throw new ArgumentException("无效的 Hex 字符串");
+            byte[] bytes = new byte[hex.Length / 2];
+            for (int i = 0; i < bytes.Length; i++)
+                bytes[i] = Convert.ToByte(hex.Substring(i * 2, 2), 16);
+            return bytes;
+        }
+
+        // 离线加密/解密互通验证入口，不修改用户数据也不访问网络
+        static int RunRelayFixture(string[] args)
+        {
+            try
+            {
+                string op = args[1];
+                if (op == "encrypt" && args.Length >= 7)
+                {
+                    RelayLink link = RelayLink.ParsePairing(args[2] + "." + args[3]);
+                    byte[] nonce = HexToBytes(args[4]);
+                    long sent = long.Parse(args[5], CultureInfo.InvariantCulture);
+                    string outFile = args[6];
+                    var rings = new[]
+                    {
+                        new SyncRing { Icon = "codex", Level = 0.84, Time = sent - 15, Reset = sent + 14400 },
+                        new SyncRing { Icon = "gemini", Level = 0.96, Time = sent - 10, Reset = sent + 3600 },
+                        new SyncRing { Icon = "openRouter", Level = 1.0, Time = sent - 5, Amount = 12.34, Unit = "USD" },
+                        new SyncRing { Icon = "gateway", Level = 1.0, Time = sent - 2, Amount = 56.78, Unit = "CNY" }
+                    };
+                    var snapshot = new SyncSnapshot(rings);
+                    string message = snapshot.Encrypt(link, sent, nonce);
+                    var envelope = new Map
+                    {
+                        ["event"] = "message",
+                        ["topic"] = "qrg_" + link.Channel,
+                        ["message"] = message
+                    };
+                    var result = new Map
+                    {
+                        ["channel"] = link.Channel,
+                        ["link"] = link.Channel + "." + args[3].ToLowerInvariant(),
+                        ["topic"] = "qrg_" + link.Channel,
+                        ["message"] = message,
+                        ["envelope"] = envelope
+                    };
+                    File.WriteAllText(outFile, Storage.Json().Serialize(result), new UTF8Encoding(false));
+                    return 0;
+                }
+                if (op == "decrypt" && args.Length >= 6)
+                {
+                    RelayLink link = RelayLink.ParsePairing(args[2] + "." + args[3]);
+                    string envelopeJson = File.ReadAllText(args[4], Encoding.UTF8);
+                    long nowSec = long.Parse(args[5], CultureInfo.InvariantCulture);
+                    SyncSnapshot snapshot = SyncSnapshot.DecryptEnvelope(envelopeJson, link, nowSec);
+                    if (snapshot.Rings.Length != 4) return 2;
+                    return 0;
+                }
+                if (op == "probe" && args.Length >= 3)
+                {
+                    var probeLink = new RelayLink();
+                    string challenge = Guid.NewGuid().ToString("N").ToLowerInvariant();
+                    bool joined = PhoneRelay.CheckJoinedAsync(probeLink, challenge).GetAwaiter().GetResult();
+                    File.WriteAllText(args[2], joined ? "JOINED" : "OK", new UTF8Encoding(false));
+                    return 0;
+                }
+                return 2;
+            }
+            catch (Exception ex)
+            {
+                if (args.Length >= 3 && args[1] == "probe")
+                    try { File.WriteAllText(args[2], ex.ToString(), new UTF8Encoding(false)); } catch (Exception) { }
+                if (args.Length >= 7 && args[1] == "encrypt")
+                    try { File.WriteAllText(args[6] + ".error", ex.ToString(), new UTF8Encoding(false)); } catch (Exception) { }
+                return 1;
+            }
+        }
+
+        static void ValidateWallpaperBlur()
+        {
+            const int w = 64, h = 48;
+            byte[] buf = new byte[w * h * 4];
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                byte v = x < w / 2 ? (byte)0 : (byte)255;
+                int idx = (y * w + x) * 4;
+                buf[idx + 0] = v;
+                buf[idx + 1] = v;
+                buf[idx + 2] = v;
+                buf[idx + 3] = 128;
+            }
+            byte[] blurred = WallpaperBackdrop.BoxBlurBgra(buf, w, h, 6, 3);
+            if (blurred == null || blurred.Length != buf.Length) throw new Exception("Wallpaper blur size mismatch");
+            int midIdx = (24 * w + 31) * 4;
+            if (blurred[midIdx] <= 20 || blurred[midIdx] >= 235) throw new Exception("Wallpaper blur failed to soften edge");
+            if (blurred[3] != 255 || blurred[midIdx + 3] != 255) throw new Exception("Wallpaper blur alpha must be opaque");
+            int cornerIdx = (0 * w + 0) * 4;
+            int rightIdx = ((h - 1) * w + (w - 1)) * 4;
+            if (blurred[cornerIdx] > 5 || blurred[rightIdx] < 250) throw new Exception("Wallpaper blur edge clamping failed");
+        }
+
+        static void ValidatePhoneSync()
+        {
+            byte[] key = HexToBytes("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f");
+            byte[] nonce = HexToBytes("070000004041424344454647");
+            byte[] aad = HexToBytes("50515253c0c1c2c3c4c5c6c7");
+            byte[] plain = Encoding.ASCII.GetBytes("Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.");
+            byte[] expectedCipher = HexToBytes("d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e8ca9671282fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc3ff4def08e4b7a9de576d26586cec64b6116");
+            byte[] expectedTag = HexToBytes("1ae10b594f09e26a7e902ecbd0600691");
+            byte[] sealedPayload = ChaCha20Poly1305.Encrypt(key, nonce, plain, aad);
+            if (!sealedPayload.Take(expectedCipher.Length).SequenceEqual(expectedCipher) ||
+                !sealedPayload.Skip(expectedCipher.Length).SequenceEqual(expectedTag))
+                throw new Exception("RFC 8439 vector mismatch");
+            if (!ChaCha20Poly1305.Decrypt(key, nonce, sealedPayload, aad).SequenceEqual(plain))
+                throw new Exception("RFC 8439 decrypt mismatch");
+
+            var link = new RelayLink();
+            PhoneRelay.SaveLink(link);
+            string rawLinkJson = File.ReadAllText(Path.Combine(Storage.Folder, "phone-relay.json"));
+            string secretHex = BitConverter.ToString(link.Secret).Replace("-", "").ToLowerInvariant();
+            if (rawLinkJson.Contains(secretHex)) throw new Exception("Relay secret persisted in plaintext");
+            RelayLink loaded = PhoneRelay.LoadLink();
+            if (loaded.Channel != link.Channel || !loaded.Secret.SequenceEqual(link.Secret))
+                throw new Exception("Relay link DPAPI roundtrip failed");
+            PhoneRelay.Stop();
+            if (PhoneRelay.IsConnected()) throw new Exception("Relay stop failed");
+
+            string sampleUri = link.PairingUriWithChallenge(Guid.NewGuid().ToString("N").ToLowerInvariant());
+            QrCode qr = QrCode.EncodeText(sampleUri);
+            if (qr.Version < 7 || qr.Size < 45 || !qr.GetModule(0, 0) || !qr.GetModule(3, 3) || qr.GetModule(1, 1))
+                throw new Exception("QrCode validation failed");
         }
 
         static void ValidateUpdateRollback()

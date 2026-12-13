@@ -7,120 +7,406 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 
 namespace QuotaRings
 {
-    static class Glass
+    // 维护单个透明圆角窗口的五层液态玻璃材质、实时壁纸透光采样与动态圆角
+    internal sealed class GlassSurface
     {
         [StructLayout(LayoutKind.Sequential)]
-        struct Accent { public int State, Flags, Tint, Animation; }
-        [StructLayout(LayoutKind.Sequential)]
-        struct Composition { public int Attribute; public IntPtr Data; public int Size; }
-
-        [DllImport("user32.dll")]
-        static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref Composition policy);
-        [DllImport("gdi32.dll")]
-        static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int width, int height);
-        [DllImport("gdi32.dll")]
-        static extern bool DeleteObject(IntPtr handle);
-        [DllImport("user32.dll")]
-        static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, bool repaint);
-
-        static bool Frost(IntPtr hwnd)
+        private struct RECT
         {
-            if (SystemParameters.HighContrast || RenderCapability.Tier == 0) return false;
-            var attr = new Composition { Attribute = 19, Size = Marshal.SizeOf(typeof(Accent)) };
-            attr.Data = Marshal.AllocHGlobal(attr.Size);
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+        private readonly Window panel;
+        private readonly bool detail;
+        private readonly double baseRadius;
+        private readonly ImageBrush backdropBrush;
+        private readonly Border backdropLayer;
+        private readonly Border tintLayer;
+        private readonly Border sheenLayer;
+        private readonly Border innerRimLayer;
+        private readonly Border rimLayer;
+        private BitmapSource currentBitmap;
+
+        public Dispatcher Dispatcher { get { return panel.Dispatcher; } }
+
+        public GlassSurface(
+            Window panel,
+            bool detail,
+            double baseRadius,
+            ImageBrush backdropBrush,
+            Border backdropLayer,
+            Border tintLayer,
+            Border sheenLayer,
+            Border innerRimLayer,
+            Border rimLayer)
+        {
+            this.panel = panel;
+            this.detail = detail;
+            this.baseRadius = baseRadius;
+            this.backdropBrush = backdropBrush;
+            this.backdropLayer = backdropLayer;
+            this.tintLayer = tintLayer;
+            this.sheenLayer = sheenLayer;
+            this.innerRimLayer = innerRimLayer;
+            this.rimLayer = rimLayer;
+
+            panel.Loaded += delegate { UpdateMorphCornerRadius(); UpdateBackdrop(false); };
+            panel.LocationChanged += delegate { UpdateBackdrop(false); };
+            panel.SizeChanged += delegate { UpdateMorphCornerRadius(); UpdateBackdrop(false); };
+            panel.IsVisibleChanged += delegate { if (panel.IsVisible) { UpdateMorphCornerRadius(); UpdateBackdrop(false); } };
+
+            WallpaperBackdrop.RegisterSurface(this);
+            UpdateMorphCornerRadius();
+            UpdateBackdrop(true);
+        }
+
+        private void UpdateMorphCornerRadius()
+        {
+            if (detail) return;
+            double w = double.IsNaN(panel.Width) || panel.Width <= 0 ? panel.ActualWidth : panel.Width;
+            double h = double.IsNaN(panel.Height) || panel.Height <= 0 ? panel.ActualHeight : panel.Height;
+            if (w <= 0 || h <= 0) return;
+
+            // 横排保持爽利圆角，形变接近方框时随长宽比柔和放大圆角，贴边竖排呈现胶囊半圆
+            double ratio = Math.Min(w, h) / Math.Max(w, h);
+            double bulge = Math.Max(0, (ratio - 0.5) * 2.0) * Math.Min(w, h) * 0.16;
+            double portraitBonus = h > w ? (w < 85 ? 10.0 : 18.0) : 0.0;
+            SetCornerRadius(baseRadius + portraitBonus + bulge);
+        }
+
+        public void SetCornerRadius(double radius)
+        {
+            var outer = new CornerRadius(radius);
+            var inner = new CornerRadius(Math.Max(0, radius - 1));
+            backdropLayer.CornerRadius = outer;
+            tintLayer.CornerRadius = outer;
+            sheenLayer.CornerRadius = outer;
+            rimLayer.CornerRadius = outer;
+            innerRimLayer.CornerRadius = inner;
+        }
+
+        public void InvalidateBackdrop()
+        {
+            UpdateBackdrop(true);
+        }
+
+        public void UpdateBackdrop(bool forceReload = false)
+        {
             try
             {
-                // Layered WPF windows use the compositor accent policy. Older builds only support blur.
-                foreach (var state in new[] { 4, 3 })
+                RECT rect;
+                bool hasRect = false;
+                IntPtr hwnd = IntPtr.Zero;
+                try { hwnd = new WindowInteropHelper(panel).Handle; }
+                catch (Exception) { hwnd = IntPtr.Zero; }
+
+                if (hwnd != IntPtr.Zero && GetWindowRect(hwnd, out rect) &&
+                    rect.Right > rect.Left && rect.Bottom > rect.Top)
                 {
-                    var policy = new Accent { State = state, Flags = 2, Tint = 0x44333333 };
-                    Marshal.StructureToPtr(policy, attr.Data, false);
-                    if (SetWindowCompositionAttribute(hwnd, ref attr) != 0) return true;
+                    hasRect = true;
                 }
-                return false;
+                else
+                {
+                    double scaleX = 1.0, scaleY = 1.0;
+                    var source = PresentationSource.FromVisual(panel);
+                    if (source != null && source.CompositionTarget != null)
+                    {
+                        scaleX = source.CompositionTarget.TransformToDevice.M11;
+                        scaleY = source.CompositionTarget.TransformToDevice.M22;
+                    }
+                    double dipW = double.IsNaN(panel.Width) || panel.Width <= 0 ? Math.Max(100, panel.ActualWidth) : panel.Width;
+                    double dipH = double.IsNaN(panel.Height) || panel.Height <= 0 ? Math.Max(80, panel.ActualHeight) : panel.Height;
+                    double dipLeft = double.IsNaN(panel.Left) ? 24 : panel.Left;
+                    double dipTop = double.IsNaN(panel.Top) ? 24 : panel.Top;
+                    rect = new RECT
+                    {
+                        Left = (int)Math.Round(dipLeft * scaleX),
+                        Top = (int)Math.Round(dipTop * scaleY),
+                        Right = (int)Math.Round((dipLeft + dipW) * scaleX),
+                        Bottom = (int)Math.Round((dipTop + dipH) * scaleY)
+                    };
+                    hasRect = rect.Right > rect.Left && rect.Bottom > rect.Top;
+                }
+
+                if (!hasRect) return;
+
+                int w = Math.Max(1, rect.Right - rect.Left);
+                int h = Math.Max(1, rect.Bottom - rect.Top);
+                var screen = System.Windows.Forms.Screen.FromRectangle(
+                    new System.Drawing.Rectangle(rect.Left, rect.Top, w, h));
+                if (screen == null) screen = System.Windows.Forms.Screen.PrimaryScreen;
+
+                BitmapSource bmp = WallpaperBackdrop.GetForScreen(screen);
+                if (bmp != null && (forceReload || !object.ReferenceEquals(currentBitmap, bmp)))
+                {
+                    currentBitmap = bmp;
+                    backdropBrush.ImageSource = bmp;
+                }
+
+                var sb = screen != null ? screen.Bounds : new System.Drawing.Rectangle(0, 0, 1920, 1080);
+                double sw = Math.Max(1, sb.Width);
+                double sh = Math.Max(1, sb.Height);
+                double vw = Clamp((double)w / sw, 0.001, 1.0);
+                double vh = Clamp((double)h / sh, 0.001, 1.0);
+                double vx = Clamp((double)(rect.Left - sb.Left) / sw, 0.0, 1.0 - vw);
+                double vy = Clamp((double)(rect.Top - sb.Top) / sh, 0.0, 1.0 - vh);
+                backdropBrush.Viewbox = new Rect(vx, vy, vw, vh);
             }
-            catch (EntryPointNotFoundException) { return false; }
-            finally { Marshal.FreeHGlobal(attr.Data); }
+            catch (Exception) { }
         }
 
-        static void Round(Window panel, double radius)
+        private static double Clamp(double value, double min, double max)
         {
-            var hwnd = new WindowInteropHelper(panel).Handle;
-            var source = HwndSource.FromHwnd(hwnd);
-            if (source == null || source.CompositionTarget == null) return;
-            var scale = source.CompositionTarget.TransformToDevice;
-            int diameter = (int)Math.Round(radius * 2 * scale.M11);
-            var region = CreateRoundRectRgn(0, 0, (int)Math.Round(panel.Width * scale.M11) + 1,
-                (int)Math.Round(panel.Height * scale.M22) + 1, diameter, diameter);
-            if (region != IntPtr.Zero && SetWindowRgn(hwnd, region, true) == 0) DeleteObject(region);
+            return value < min ? min : (value > max ? max : value);
+        }
+    }
+
+    static class Glass
+    {
+        public static Brush White(byte alpha)
+        {
+            var b = new SolidColorBrush(Color.FromArgb(alpha, 255, 255, 255));
+            b.Freeze();
+            return b;
         }
 
-        public static Brush White(byte alpha) => new SolidColorBrush(Color.FromArgb(alpha, 255, 255, 255));
-        public static readonly Brush Green = new SolidColorBrush(Color.FromRgb(59, 219, 99));
-        public static readonly Brush Mint = new SolidColorBrush(Color.FromRgb(90, 232, 148));
-        public static readonly Brush Muted = White(176);
+        public static readonly Brush Green = CreateFrozenBrush(59, 219, 99);
+        public static readonly Brush Mint = CreateFrozenBrush(90, 232, 148);
+        public static readonly Brush Muted = White(184);
 
-        public static void Attach(Window panel, UIElement body, bool detail)
+        private static readonly DropShadowEffect TextShadowEffect = CreateTextShadow();
+
+        private static Brush CreateFrozenBrush(byte r, byte g, byte b)
         {
-            const double radius = 21;
+            var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+            brush.Freeze();
+            return brush;
+        }
+
+        private static DropShadowEffect CreateTextShadow()
+        {
+            var effect = new DropShadowEffect
+            {
+                BlurRadius = 5,
+                ShadowDepth = 1,
+                Direction = 270,
+                Color = Colors.Black,
+                Opacity = 0.55
+            };
+            effect.Freeze();
+            return effect;
+        }
+
+        public static Effect TextShadow()
+        {
+            return TextShadowEffect;
+        }
+
+        // 统一 16×16 坐标系的纯矢量图标，消除不同字体字符基线偏移造成的圆按钮不居中问题
+        public static FrameworkElement GlyphIcon(string kind, double size, Brush ink, double thickness = 1.65)
+        {
+            var canvas = new Canvas { Width = 16, Height = 16 };
+            Action<string, double, bool> addPath = delegate (string data, double t, bool fill)
+            {
+                canvas.Children.Add(new System.Windows.Shapes.Path
+                {
+                    Data = Geometry.Parse(data),
+                    Stroke = fill ? null : ink,
+                    Fill = fill ? ink : null,
+                    StrokeThickness = t,
+                    StrokeStartLineCap = PenLineCap.Round,
+                    StrokeEndLineCap = PenLineCap.Round,
+                    StrokeLineJoin = PenLineJoin.Round
+                });
+            };
+
+            switch (kind)
+            {
+                case "close":
+                    addPath("M 4,4 L 12,12 M 12,4 L 4,12", thickness, false);
+                    break;
+                case "pin":
+                {
+                    var pinCanvas = new Canvas { Width = 16, Height = 16 };
+                    pinCanvas.RenderTransformOrigin = new Point(0.5, 0.5);
+                    pinCanvas.RenderTransform = new RotateTransform(45);
+                    pinCanvas.Children.Add(new System.Windows.Shapes.Path
+                    {
+                        Data = Geometry.Parse("M 5.4,2.8 L 10.6,2.8 M 6.4,2.8 L 6.1,6.5 L 4.4,9.1 L 11.6,9.1 L 9.9,6.5 L 9.6,2.8 M 8,9.1 L 8,13.4"),
+                        Stroke = ink,
+                        StrokeThickness = thickness * 0.9,
+                        StrokeStartLineCap = PenLineCap.Round,
+                        StrokeEndLineCap = PenLineCap.Round,
+                        StrokeLineJoin = PenLineJoin.Round
+                    });
+                    canvas.Children.Add(pinCanvas);
+                    break;
+                }
+                case "back":
+                    addPath("M 10.25,3.5 L 5.75,8 L 10.25,12.5", thickness, false);
+                    break;
+                case "chevron":
+                    addPath("M 5.75,3.5 L 10.25,8 L 5.75,12.5", thickness, false);
+                    break;
+                case "chevron-down":
+                    addPath("M 3.5,5.75 L 8,10.25 L 12.5,5.75", thickness, false);
+                    break;
+                case "refresh":
+                    addPath("M 11.77,10.64 A 4.6,4.6 0 1 1 11.25,4.75 M 11.65,2.4 L 11.45,5.15 L 8.7,5.35", thickness * 0.92, false);
+                    break;
+                case "more":
+                {
+                    double[] xs = { 3.6, 8.0, 12.4 };
+                    foreach (double x in xs)
+                    {
+                        var dot = new Ellipse { Width = 2.3, Height = 2.3, Fill = ink };
+                        Canvas.SetLeft(dot, x - 1.15);
+                        Canvas.SetTop(dot, 8.0 - 1.15);
+                        canvas.Children.Add(dot);
+                    }
+                    break;
+                }
+                case "trend":
+                    addPath("M 2.5,11.5 L 6,7 L 9.5,9.5 L 13.5,4.5", thickness, false);
+                    break;
+                case "check":
+                    addPath("M 3.2,8.4 L 6.6,11.6 L 12.8,4.6", thickness, false);
+                    break;
+                case "qr":
+                    addPath("M 2.5,2.5 H 7 V 7 H 2.5 Z M 9,2.5 H 13.5 V 7 H 9 Z M 2.5,9 H 7 V 13.5 H 2.5 Z", thickness * 0.85, false);
+                    addPath("M 4.1,4.1 H 5.4 V 5.4 H 4.1 Z M 10.6,4.1 H 11.9 V 5.4 H 10.6 Z M 4.1,10.6 H 5.4 V 11.9 H 4.1 Z M 9,9 H 10.8 V 10.8 H 9 Z M 11.7,11.7 H 13.5 V 13.5 H 11.7 Z", 0, true);
+                    break;
+                case "sync":
+                    addPath("M 11.8,5.6 A 4.6,4.6 0 0 0 4.2,5.6 M 4.2,10.4 A 4.6,4.6 0 0 0 11.8,10.4 M 11.9,3.4 L 12.0,5.8 L 9.6,5.9 M 4.1,12.6 L 4.0,10.2 L 6.4,10.1", thickness * 0.9, false);
+                    break;
+            }
+
+            return new Viewbox
+            {
+                Width = size,
+                Height = size,
+                Stretch = Stretch.Uniform,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = canvas
+            };
+        }
+
+        public static GlassSurface Attach(Window panel, UIElement body, bool detail, double radius = 24)
+        {
             panel.WindowStyle = WindowStyle.None;
             panel.ResizeMode = ResizeMode.NoResize;
             panel.AllowsTransparency = true;
             panel.Background = Brushes.Transparent;
             panel.Foreground = Brushes.White;
             panel.FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI");
+
+            var outerCorner = new CornerRadius(radius);
+            var innerCorner = new CornerRadius(Math.Max(0, radius - 1));
             var layer = new Grid();
-            var basePlate = new Border { CornerRadius = new CornerRadius(radius) };
-            layer.Children.Add(basePlate);
-            layer.Children.Add(new Border {
-                CornerRadius = new CornerRadius(radius),
-                Background = new LinearGradientBrush(new GradientStopCollection {
-                    new GradientStop(Color.FromArgb(8,255,255,255), 0),
-                    new GradientStop(Colors.Transparent, .55),
-                    new GradientStop(Color.FromArgb(5,255,255,255), 1)
-                }, 38)
-            });
+
+            // 1. 壁纸实时模糊透光底层
+            var backdropBrush = new ImageBrush
+            {
+                Stretch = Stretch.Fill,
+                ViewboxUnits = BrushMappingMode.RelativeToBoundingBox
+            };
+            var backdropLayer = new Border
+            {
+                CornerRadius = outerCorner,
+                Background = backdropBrush,
+                Opacity = detail ? 0.62 : 0.72,
+                IsHitTestVisible = false
+            };
+            RenderOptions.SetBitmapScalingMode(backdropLayer, BitmapScalingMode.HighQuality);
+            layer.Children.Add(backdropLayer);
+
+            // 2. 深色冷调微熏玻璃着色层
+            var tintLayer = new Border
+            {
+                CornerRadius = outerCorner,
+                IsHitTestVisible = false,
+                Background = new LinearGradientBrush(new GradientStopCollection
+                {
+                    new GradientStop(detail ? Color.FromArgb(192, 16, 22, 30) : Color.FromArgb(54, 12, 20, 30), 0),
+                    new GradientStop(detail ? Color.FromArgb(208, 12, 17, 24) : Color.FromArgb(72, 10, 16, 25), 0.55),
+                    new GradientStop(detail ? Color.FromArgb(218, 10, 14, 20) : Color.FromArgb(86, 8, 14, 22), 1)
+                }, new Point(0, 0), new Point(1, 1))
+            };
+            layer.Children.Add(tintLayer);
+
+            // 3. 弧面顶光折光层
+            var sheenLayer = new Border
+            {
+                CornerRadius = outerCorner,
+                IsHitTestVisible = false,
+                Background = detail
+                    ? new LinearGradientBrush(new GradientStopCollection
+                    {
+                        new GradientStop(Color.FromArgb(24, 255, 255, 255), 0),
+                        new GradientStop(Colors.Transparent, 0.5),
+                        new GradientStop(Color.FromArgb(10, 255, 255, 255), 1)
+                    }, 32)
+                    : new LinearGradientBrush(new GradientStopCollection
+                    {
+                        new GradientStop(Color.FromArgb(46, 255, 255, 255), 0),
+                        new GradientStop(Color.FromArgb(14, 255, 255, 255), 0.28),
+                        new GradientStop(Colors.Transparent, 0.62),
+                        new GradientStop(Color.FromArgb(18, 255, 255, 255), 1)
+                    }, 32)
+            };
+            layer.Children.Add(sheenLayer);
+
+            // 4. 内容承载层
             layer.Children.Add(body);
-            layer.Children.Add(new Border {
-                IsHitTestVisible = false, CornerRadius = new CornerRadius(radius),
+
+            // 5. 液态玻璃双层高光描边
+            var innerRimLayer = new Border
+            {
+                IsHitTestVisible = false,
+                Margin = new Thickness(1),
+                CornerRadius = innerCorner,
+                BorderThickness = new Thickness(0.75),
+                BorderBrush = White(detail ? (byte)20 : (byte)32)
+            };
+            layer.Children.Add(innerRimLayer);
+
+            var rimLayer = new Border
+            {
+                IsHitTestVisible = false,
+                CornerRadius = outerCorner,
                 BorderThickness = new Thickness(1),
-                BorderBrush = new LinearGradientBrush(new GradientStopCollection {
-                    new GradientStop(Color.FromArgb(96,255,255,255), 0),
-                    new GradientStop(Color.FromArgb(38,255,255,255), .16),
-                    new GradientStop(Color.FromArgb(12,255,255,255), .56),
-                    new GradientStop(Color.FromArgb(63,255,255,255), 1)
-                }, 70)
-            });
+                BorderBrush = new LinearGradientBrush(new GradientStopCollection
+                {
+                    new GradientStop(Color.FromArgb(detail ? (byte)116 : (byte)168, 255, 255, 255), 0),
+                    new GradientStop(Color.FromArgb(detail ? (byte)44 : (byte)72, 255, 255, 255), 0.24),
+                    new GradientStop(Color.FromArgb(detail ? (byte)24 : (byte)42, 255, 255, 255), 0.62),
+                    new GradientStop(Color.FromArgb(detail ? (byte)78 : (byte)126, 255, 255, 255), 1)
+                }, 68)
+            };
+            layer.Children.Add(rimLayer);
+
             panel.Content = layer;
-            panel.SourceInitialized += delegate {
-                bool frosted = Frost(new WindowInteropHelper(panel).Handle);
-                basePlate.Background = new SolidColorBrush(detail
-                    ? Color.FromArgb((byte)(frosted ? 200 : 244), 59, 60, 62)
-                    : frosted ? Color.FromArgb(151, 102, 104, 106) : Color.FromArgb(239, 105, 107, 109));
-                Round(panel, radius);
-            };
-            double currentRadius = radius;
-            panel.SizeChanged += delegate {
-                if (!detail) {
-                    double ratio = Math.Min(panel.Width,panel.Height) / Math.Max(panel.Width,panel.Height);
-                    double t = Math.Max(0,(ratio-.5)*2);
-                    currentRadius = radius + t*Math.Min(panel.Width,panel.Height)*.16;
-                    foreach (var child in layer.Children)
-                        if (child is Border border) border.CornerRadius = new CornerRadius(currentRadius);
-                }
-                if (panel.IsLoaded) Round(panel,currentRadius);
-            };
-            panel.DpiChanged += delegate { panel.Dispatcher.BeginInvoke(new Action(() => Round(panel,currentRadius))); };
+            return new GlassSurface(panel, detail, radius, backdropBrush, backdropLayer, tintLayer, sheenLayer, innerRimLayer, rimLayer);
         }
 
         public static Grid Dial(double size, double stroke, double proportion, bool detail = false)
         {
             var dial = new Grid { Width = size, Height = size };
-            dial.Children.Add(new Ellipse { Stroke = White(detail ? (byte)49 : (byte)32), StrokeThickness = stroke });
+            dial.Children.Add(new Ellipse { Stroke = White(detail ? (byte)54 : (byte)46), StrokeThickness = stroke });
             if (proportion <= 0) return dial;
             var brush = proportion > .2 ? (detail ? Mint : Green) :
                 proportion > .1 ? Brushes.Gold : Brushes.Tomato;
@@ -136,9 +422,13 @@ namespace QuotaRings
             path.Segments.Add(new ArcSegment(end, new Size(r, r), 0, proportion > .5, SweepDirection.Clockwise, true));
             var geometry = new PathGeometry();
             geometry.Figures.Add(path);
-            dial.Children.Add(new System.Windows.Shapes.Path {
-                Data = geometry, Stroke = brush, StrokeThickness = stroke,
-                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
+            dial.Children.Add(new System.Windows.Shapes.Path
+            {
+                Data = geometry,
+                Stroke = brush,
+                StrokeThickness = stroke,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round
             });
             return dial;
         }
@@ -159,7 +449,7 @@ namespace QuotaRings
 
         public static FrameworkElement Mark(string name)
         {
-            var ink = White(244);
+            var ink = White(246);
             var visual = new DrawingGroup();
             using (var dc = visual.Open())
             {
