@@ -100,6 +100,61 @@ struct WidgetAvoidance {
         return min(enter, exit)...max(enter, exit)
     }
 
+    // The panel stops at the padded bounds. Only a non-interactive glass highlight
+    // crosses the gutter, up to the visible face of the adjacent system widget.
+    struct Contact {
+        let widget: CGRect
+        let edge: SnapEdge
+        let cursor: CGPoint
+        let gap: CGFloat
+        let strength: CGFloat
+        let latched: Bool
+        let bridge: CGRect
+
+        func pulled(_ frame: CGRect, settling: Bool) -> CGRect {
+            let amount = settling ? (latched ? gap : 0) : (gap * strength * 0.72).rounded()
+            return edge.shift(frame, by: -min(gap, amount))
+        }
+    }
+
+    func contact(_ frame: CGRect, in area: CGRect, cursor: CGPoint, previous: Contact? = nil) -> Contact? {
+        guard !blocked(frame) else { return nil }
+        var best: Contact?
+        var score = CGFloat.infinity
+        for raw in frames where area.contains(CGPoint(x: raw.midX, y: raw.midY)) {
+            let glass = raw.integral.insetBy(dx: Self.rim, dy: Self.rim)
+            let faces: [(SnapEdge, CGFloat)] = [(.left, frame.minX - glass.maxX), (.right, glass.minX - frame.maxX),
+                                                (.top, glass.minY - frame.maxY), (.bottom, frame.minY - glass.maxY)]
+            for (edge, distance) in faces {
+                let gap = distance - 2 * Self.rim
+                guard gap >= 0, gap < 44 else { continue }
+                let side = edge.side
+                let low = side ? max(frame.minY, glass.minY) : max(frame.minX, glass.minX)
+                let high = side ? min(frame.maxY, glass.maxY) : min(frame.maxX, glass.maxX)
+                // Fade at corners instead of stretching a diagonal line across unrelated cells.
+                let length = high - low
+                guard length > 32 else { continue }
+                let pointer = side ? cursor.y : cursor.x
+                let same = previous?.widget == raw && previous?.edge == edge
+                let rank = gap + min(30, max(0, low - pointer, pointer - high) * 0.45) - (same ? 6 : 0)
+                guard rank < score else { continue }
+                let strength = EdgeSnap.smooth(1 - gap / 44) * EdgeSnap.smooth((length - 32) / 44)
+                let span = min(94, (length - 22) * 0.66)
+                let inset = 11 + span / 2
+                let start = min(high - inset, max(low + inset, pointer)) - span / 2
+                let rect = side
+                    ? CGRect(x: edge == .left ? glass.maxX : frame.maxX - 1, y: start, width: distance + 1, height: span)
+                    : CGRect(x: start, y: edge == .bottom ? glass.maxY : frame.maxY - 1, width: span, height: distance + 1)
+                guard area.contains(rect), !frames.contains(where: { $0 != raw && !$0.intersection(rect).isEmpty }) else { continue }
+                let latched = gap <= (same && previous?.latched == true ? 21 : 12) && length >= 50
+                best = Contact(widget: raw, edge: edge, cursor: cursor, gap: gap, strength: strength,
+                               latched: latched, bridge: rect)
+                score = rank
+            }
+        }
+        return best
+    }
+
     // Gently line up adjacent glass edges. Do not attract a card at a distance.
     func aligned(_ frame: CGRect, in area: CGRect) -> CGRect {
         var best = frame, distance: CGFloat = 11

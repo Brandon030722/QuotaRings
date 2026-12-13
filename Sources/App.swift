@@ -421,7 +421,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(menu, "任务完成气泡").submenu = bubbles.menu()
         let display = branch(menu, "桌面显示")
         add(display, "保持置顶", #selector(toggleLevel), checked: defaults.bool(forKey: "float"))
-        add(display, "靠近屏幕边缘自动吸附", #selector(toggleSnap), checked: card.dock.enabled)
+        add(display, "靠近屏幕或组件边缘自动吸附", #selector(toggleSnap), checked: card.dock.enabled)
         add(display, "自动避让桌面小组件", #selector(toggleAvoidance), checked: card.dock.avoidWidgets)
         let edges = branch(display, "贴边位置")
         for (edge, name) in zip(SnapEdge.allCases, ["左侧 · 竖排", "右侧 · 竖排", "顶部 · 横排", "底部 · 横排"]) {

@@ -12,6 +12,7 @@ import AppKit
     }
     private var widgets = WidgetAvoidance()
     private var touchingWidget = false
+    private var widgetContact: WidgetAvoidance.Contact?
     private var pull: EdgeSnap.Pull?
     private var dragArea: CGRect?
     private var bypassed = false
@@ -125,16 +126,32 @@ import AppKit
         if enabled && !bypass && !spanning && candidate == nil {
             frame = widgets.aligned(frame, in: landing)
         }
-        if !reduced && ((blocked && !touchingWidget) || (candidate != nil && candidate != last && area.contains(raw))) {
+        // Preserve the screen magnet along its normal, but allow a second, perpendicular
+        // contact when sliding past a widget on the same edge of the desktop.
+        let nearby = enabled && !bypass && !spanning && !reduced
+            ? widgets.contact(frame, in: landing, cursor: cursor, previous: widgetContact) : nil
+        widgetContact = nearby
+        if let nearby, candidate == nil || candidate?.side != nearby.edge.side {
+            let attracted = nearby.pulled(frame, settling: false)
+            if landing.contains(attracted), widgets.slide(from: frame, toward: attracted) == attracted,
+               !widgets.blocked(attracted) { frame = attracted }
+        }
+        let touching = blocked || nearby?.latched == true
+        if !reduced && ((touching && !touchingWidget) || (candidate != nil && candidate != last && area.contains(raw))) {
             NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime:.now)
         }
-        touchingWidget = blocked
+        touchingWidget = touching
         bypassed = bypass
         let tension = contact == nil ? 0 : next.tension
         pull = EdgeSnap.Pull(frame: frame, candidate: candidate, edge: contact, tension: tension)
         dragArea = landing
         window.setFrameOrigin(frame.origin)
-        film.show(host:window, area:area, edge:contact, strength:reduced || spanning ? 0 : tension, widgets:widgets)
+        if let nearby, let projected = widgets.contact(window.frame, in: landing, cursor: cursor, previous: nearby),
+           projected.widget == nearby.widget, projected.edge == nearby.edge, nearby.strength > 0.015 {
+            film.show(host: window, rect: projected.bridge, edge: projected.edge, strength: nearby.strength)
+        } else {
+            film.show(host:window, area:area, edge:contact, strength:reduced || spanning ? 0 : tension, widgets:widgets)
+        }
         card?.moving?()
     }
 
@@ -167,7 +184,15 @@ import AppKit
             safe = start
         }
         // If the entire display is full on first launch, keep the controls reachable.
-        let goal = safe ?? place(requested)
+        var goal = safe ?? place(requested)
+        let neighbor = widgetContact.flatMap { widgets.frames.contains($0.widget) ? $0 : nil }
+        if let neighbor, neighbor.latched, (next == nil || next?.side != neighbor.edge.side),
+           let finalContact = widgets.contact(goal, in: area, cursor: neighbor.cursor, previous: neighbor),
+           finalContact.widget == neighbor.widget, finalContact.edge == neighbor.edge, finalContact.latched {
+            let anchored = finalContact.pulled(goal, settling: true)
+            if area.contains(anchored), !widgets.blocked(anchored),
+               widgets.slide(from: goal, toward: anchored) == anchored { goal = anchored }
+        }
         let destination = safe == nil ? requested : next
         let targetProgress: CGFloat = destination?.side == true ? 1 : 0
         let contact = pull?.edge
@@ -175,7 +200,7 @@ import AppKit
         cancel()
         edge = destination
         endFrame = goal
-        guard animate && !reduced && (start != goal || destination != nil || contact != nil) else { finish(); return }
+        guard animate && !reduced && (start != goal || destination != nil || contact != nil || neighbor != nil) else { finish(); return }
         let begin = ProcessInfo.processInfo.systemUptime
         let duration: Double = initial == targetProgress ? 0.30 : 0.41
         let timer = Timer(timeInterval:1.0 / 90, repeats:true) { [weak self] tick in
@@ -190,6 +215,12 @@ import AppKit
                     let wave = sin(t * .pi * 2.5) * pow(1-t,2)
                     frame = next.shift(frame, by: -8 * wave)
                 }
+                if let neighbor, neighbor.latched, destination == nil {
+                    // One damped recoil, always away from the obstacle. The rings stay upright.
+                    let bounce = 5 * sin(.pi * min(1, t / 0.68)) * pow(1 - t, 2)
+                    let recoiled = neighbor.edge.shift(frame, by: bounce.rounded())
+                    if area.contains(recoiled) && !self.widgets.blocked(recoiled) { frame = recoiled }
+                }
                 if self.widgets.blocked(frame) {
                     guard let free = self.widgets.nearest(frame, in: area) else { self.finish(); return }
                     frame = free
@@ -197,7 +228,15 @@ import AppKit
                 card.portrait = initial + (targetProgress - initial) * p
                 window.setFrame(frame, display:true)
                 let flash = destination == nil ? tension * (1-t) : min(1, tension + t * 5) * (1 - EdgeSnap.smooth((t-0.32)/0.68))
-                self.film.show(host:window, area:area, edge:destination ?? contact, strength:flash, widgets:self.widgets)
+                if let neighbor {
+                    if let shape = self.widgets.contact(window.frame, in: area, cursor: neighbor.cursor, previous: neighbor),
+                       shape.widget == neighbor.widget, shape.edge == neighbor.edge {
+                        let fade = 1 - EdgeSnap.smooth((t - 0.12) / 0.82)
+                        self.film.show(host: window, rect: shape.bridge, edge: shape.edge, strength: neighbor.strength * fade)
+                    } else { self.film.hide() }
+                } else {
+                    self.film.show(host:window, area:area, edge:destination ?? contact, strength:flash, widgets:self.widgets)
+                }
                 card.moving?()
             }
         }
@@ -212,6 +251,7 @@ import AppKit
         dragArea = nil
         bypassed = false
         touchingWidget = false
+        widgetContact = nil
         endFrame = nil
         film.hide()
     }
@@ -243,6 +283,11 @@ import AppKit
         case .bottom: rect = CGRect(x:frame.midX-span/2, y:area.minY, width:span, height:d+1)
         }
         guard !widgets.blocked(rect) else { hide(); return }
+        show(host: host, rect: rect, edge: edge, strength: strength)
+    }
+
+    func show(host: NSWindow, rect: CGRect, edge: SnapEdge, strength: CGFloat) {
+        guard strength > 0.015, host.isVisible else { hide(); return }
         if overlay == nil {
             let panel = NSPanel(contentRect:rect, styleMask:[.borderless,.nonactivatingPanel], backing:.buffered, defer:false)
             panel.ignoresMouseEvents = true

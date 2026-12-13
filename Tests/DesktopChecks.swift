@@ -50,6 +50,41 @@ enum DesktopChecks {
         precondition(field.slide(from: below, toward: above).maxY == 342)
         let aligned = field.aligned(CGRect(x: 403, y: 538, width: 164, height: 164), in: screen)
         precondition(aligned.minX == 408 && !field.blocked(aligned))
+        let cursor = CGPoint(x: barrier.midX, y: barrier.midY)
+        let right = CGRect(x: 588, y: 358, width: 164, height: 164)
+        let left = right.offsetBy(dx: -360, dy: 0)
+        let up = right.offsetBy(dx: -180, dy: 180)
+        let down = right.offsetBy(dx: -180, dy: -180)
+        for (edge, rest) in [(SnapEdge.left, right), (.right, left), (.bottom, up), (.top, down)] {
+            var last: WidgetAvoidance.Contact?
+            for distance in stride(from: 43, through: 0, by: -1) {
+                let frame = edge.shift(rest, by: CGFloat(distance))
+                let join = field.contact(frame, in: screen, cursor: cursor, previous: last)!
+                precondition(join.edge == edge && join.gap == CGFloat(distance))
+                precondition(join.latched == (distance <= 12))
+                precondition(join.strength > (last?.strength ?? 0) && join.strength <= 1)
+                precondition(join.bridge.intersection(barrier.insetBy(dx: 8, dy: 8)).isEmpty)
+                precondition(!join.bridge.intersection(frame).isEmpty && screen.contains(join.bridge))
+                let attracted = join.pulled(frame, settling: false)
+                precondition(!field.blocked(attracted) && !field.blocked(join.pulled(frame, settling: true)))
+                precondition(join.pulled(frame, settling: true) == (join.latched ? rest : frame))
+                last = join
+            }
+            precondition(field.contact(edge.shift(rest, by: 20), in: screen, cursor: cursor, previous: last)!.latched)
+            precondition(!field.contact(edge.shift(rest, by: 22), in: screen, cursor: cursor, previous: last)!.latched)
+            precondition(field.contact(edge.shift(rest, by: 44), in: screen, cursor: cursor) == nil)
+            precondition(field.contact(edge.shift(rest, by: -1), in: screen, cursor: cursor) == nil)
+        }
+        let a = field.contact(right, in: screen, cursor: CGPoint(x: 600, y: 380))!
+        let b = field.contact(right, in: screen, cursor: CGPoint(x: 600, y: 500))!
+        precondition(a.bridge.midY < b.bridge.midY && a.bridge.minY > barrier.minY && b.bridge.maxY < barrier.maxY)
+        precondition(field.contact(right.offsetBy(dx: 0, dy: 145), in: screen, cursor: cursor) == nil)
+        precondition(field.contact(right, in: other, cursor: cursor) == nil)
+        let pair = WidgetAvoidance([barrier, barrier.offsetBy(dx: 0, dy: 180)])
+        let tall = CGRect(x: 588, y: 330, width: 100, height: 404)
+        let upper = pair.contact(tall, in: screen, cursor: CGPoint(x: 600, y: 640), previous: a)!
+        precondition(upper.widget.minY == 530 && upper.bridge.intersection(barrier).isEmpty)
+        print("PASS · liquid widget contact on four faces, reach, release, cursor tracking, multiple cells and no overlap")
         let wall = WidgetAvoidance([CGRect(x: 0, y: 0, width: 150, height: 900)])
         precondition(wall.nearest(column, in: screen, pinned: .left) == nil)
         precondition(wall.nearest(column, in: screen)?.minX == 158)

@@ -232,6 +232,34 @@ function besideCalendar(x, y, width, along) {
 let docked = 'left', drag = null
 const side = key => key === 'left' || key === 'right'
 const limit = (value, low, high) => Math.max(low, Math.min(high,value))
+// The calendar has two reachable faces. Keep the highlight in the gutter
+// and away from both rounded corners, even as the pointer slides past a cell.
+function calendarContact(x, y, width, height, pointer, release) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return false
+  const left = calendar.offsetLeft, bottom = calendar.offsetTop + calendar.offsetHeight
+  const beside = x + width <= left
+  const gap = beside ? left - x - width : y - bottom
+  const lo = beside ? Math.max(y, calendar.offsetTop) : Math.max(x, left)
+  const hi = beside ? Math.min(y + height, bottom) : Math.min(x + width, left + calendar.offsetWidth)
+  const overlap = hi - lo
+  if (gap < 0 || gap >= 44 || overlap <= 20) return false
+  const span = Math.min(82,(overlap - 10) * .72)
+  const normal = beside ? left - gap/2 : bottom + gap/2
+  const inset = span/2 + 5
+  const cursor = beside ? pointer?.y : pointer?.x
+  const center = limit(cursor ?? (lo + hi)/2,lo + inset,hi - inset)
+  const intensity = limit((44 - gap)/34,0,1)*limit((overlap - 20)/24,0,1)
+  bridge.getAnimations?.().forEach(a => a.cancel())
+  Object.assign(bridge.style, {
+    left:(beside ? normal : center)-(gap+1)/2+'px', top:(beside ? center : normal)-span/2+'px',
+    width:gap+1+'px',height:span+'px',transform:'rotate('+(beside ? 180 : 90)+'deg)',
+    opacity:String(intensity)
+  })
+  if (release && bridge.animate) {
+    bridge.animate([{opacity:0},{opacity:intensity,offset:.42},{opacity:0}],{duration:540,fill:'forwards'})
+  }
+  return true
+}
 function contact(key, distance, center, release) {
   bridge.getAnimations?.().forEach(a => a.cancel())
   bridge.style.opacity = 0
@@ -269,7 +297,9 @@ function arrange(key, point, animate = true) {
   })
   docked = key
   for (const button of positions) button.setAttribute('aria-pressed', String(key === button.dataset.edge))
-  contact(animate ? key : null,12,vertical ? y+height/2 : x+width/2,animate)
+  if (!animate || !calendarContact(x,y,width,height,drag?.cursor,true)) {
+    contact(animate ? key : null,12,vertical ? y+height/2 : x+width/2,animate)
+  }
   if (!animate) { bridge.style.opacity=0; void glass.offsetWidth; glass.classList.remove('dragging') }
 }
 glass.addEventListener('animationend',()=>glass.classList.remove('turning'))
@@ -299,7 +329,10 @@ glass.addEventListener('pointermove',e=>{
   ;({x,y} = besideCalendar(x,y,glass.offsetWidth,drag.key))
   Object.assign(glass.style,{left:x+'px',top:y+'px'})
   drag.point = {x:x+glass.offsetWidth/2,y:y+glass.offsetHeight/2}
-  contact(key,d+pull,side(key) ? drag.point.y : drag.point.x,false)
+  drag.cursor = {x:e.clientX-frame.x,y:e.clientY-frame.y}
+  if (!calendarContact(x,y,glass.offsetWidth,glass.offsetHeight,drag.cursor,false)) {
+    contact(key,d+pull,side(key) ? drag.point.y : drag.point.x,false)
+  }
 })
 glass.addEventListener('lostpointercapture',e=>{
   if (drag?.id !== e.pointerId) return

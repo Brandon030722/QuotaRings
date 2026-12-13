@@ -109,7 +109,11 @@ import AppKit
                 modifierFlags: option ? [.option] : [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
         }
-        var hits = 0, samples = 0
+        var hits = 0, samples = 0, joins = 0
+        let motion = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        func visibleFilm() -> NSWindow? {
+            NSApp.windows.first { $0.isVisible && $0.contentView is MeniscusView }
+        }
         let position = card.moving
         card.moving = { [weak self] in
             guard let self else { return }
@@ -139,9 +143,21 @@ import AppKit
             }
             let atContact = window.frame
             precondition(field.frames.contains { !$0.insetBy(dx:-9,dy:-9).intersection(atContact).isEmpty })
+            let join = field.contact(atContact, in: area, cursor: center)
+            if option || !motion {
+                precondition(visibleFilm() == nil)
+            } else if let join, join.strength > 0.1 {
+                guard let film = visibleFilm(), let view = film.contentView else { fatalError("Missing widget contact") }
+                precondition(film.ignoresMouseEvents && film.level == window.level)
+                precondition(abs(film.frame.midX - join.bridge.midX) < 2 && abs(film.frame.midY - join.bridge.midY) < 2)
+                let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                try! bitmap.representation(using: .png, properties: [:])!.write(to: output.appendingPathComponent("widget-film-\(i).png"))
+                joins += 1
+            }
             card.mouseUp(with: event(.leftMouseUp, at: center, option: option))
             try? await Task.sleep(for: .milliseconds(510))
-            precondition(!field.blocked(window.frame) && area.contains(window.frame))
+            precondition(visibleFilm() == nil && !field.blocked(window.frame) && area.contains(window.frame))
             hits += 1
             let bitmap = card.bitmapImageRepForCachingDisplay(in: card.bounds)!
             card.cacheDisplay(in: card.bounds, to: bitmap)
@@ -166,7 +182,7 @@ import AppKit
             }
             print("PASS · cell \(i), Option \(option), drag, lift, auto reflow, all edges, resize")
         }
-        print("PASS · \(hits)/\(field.frames.count) native widget cells, \(samples) motion samples")
+        print("PASS · \(hits)/\(field.frames.count) native widget cells, \(samples) motion samples, \(joins) liquid contacts")
         quit()
     }
 
