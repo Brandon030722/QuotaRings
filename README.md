@@ -28,7 +28,7 @@
 
 <p align="center">
   <a href="https://quota.youshu-archive.com/">官方网站与直接下载</a>　·　
-  <a href="https://github.com/Brandon030722/QuotaRings/releases/tag/v1.6.5">1.6.5 更新说明</a>　·　
+  <a href="https://github.com/Brandon030722/QuotaRings/releases/tag/v1.6.6">1.6.6 更新说明</a>　·　
   <a href="Android/README.md">Android 图文教程</a>　·　
   <a href="iOS/README.md">iPhone 图文教程</a>　·　
   <a href="https://github.com/Brandon030722/QuotaRings/releases/latest/download/SHA256SUMS.txt">下载校验清单</a>
@@ -47,7 +47,15 @@
 
 在电脑上点开网关的某一天，查看每个模型消耗的 Token 和调用次数。历史记录保存在本机。两种手机小组件都能从 Mac 接收加密的四环读数，支持不同账号和跨网络查看。
 
-## 1.6.5 更新
+## 1.6.6 更新
+
+**把四环拖到桌面边缘。** 玻璃会向边缘拉伸，松手后轻轻回弹。贴在左右时四环收成一列，顶部、底部保持横排，往屏幕中央拉开就能恢复。竖排时详情和完成提醒会向屏幕内侧展开。
+
+- 右键 →「贴边位置」可手动指定位置。Mac 先进入「桌面显示」。关闭「保持置顶」，普通窗口就能盖住四环。
+- 按住 Mac 的 Option 或 Windows 的 Alt 拖动可跳过这一次吸附，也可在菜单中取消「靠近屏幕边缘自动吸附」。
+- [在官网拖动四环试试看](https://quota.youshu-archive.com/#features) · [桌面操作说明](docs/desktop-usage.md)
+
+### 花费与任务提醒
 
 **看清每个模型的花费。** 左键点圆环 →「今日花费」，按今天、近 7 天或近 30 天查看金额和调用次数。点模型名可展开输入、输出和缓存 Token，点「设单价」可自填人民币或美元费率。实扣、网关折算和估算分别列出。仅有余额或订阅额度百分比时，无法推算单个模型的花费。
 

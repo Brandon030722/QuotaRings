@@ -89,7 +89,7 @@ all('.demo [data-ring]').forEach(button => button.addEventListener('click', () =
   jump.href = '#features'
   jump.addEventListener('click', () => {
     dialog.close()
-    showFeature(key === 'gateway' ? 1 : 2)
+    showFeature(slides.indexOf(select(key === 'gateway' ? '.usage' : '.tasks')))
     if (key === 'gateway') showDay(6)
     else showTask(key)
   })
@@ -200,3 +200,98 @@ privacy.addEventListener('click', () => {
 showTask(activeTask)
 if (typeof ResizeObserver === 'function') new ResizeObserver(positionBubble).observe(taskStage)
 else window.addEventListener('resize', positionBubble)
+
+
+// A small desktop using only the same four example readings as the hero.
+const zone = select('.dock-zone')
+const glass = make('div', '', 'glass')
+glass.setAttribute('aria-hidden','true')
+const bridge = zone.querySelector('.suction')
+const positions = all('.dock-switch button')
+const slots = all('.demo [data-ring]').map(source => {
+  const slot = make('span','','dock-slot')
+  slot.dataset.ring = source.dataset.ring
+  for (const icon of source.children) slot.append(icon.cloneNode(true))
+  glass.append(slot)
+  return slot
+})
+zone.append(glass)
+let docked = 'left', drag = null
+const side = key => key === 'left' || key === 'right'
+const limit = (value, low, high) => Math.max(low, Math.min(high,value))
+function contact(key, distance, center, release) {
+  bridge.getAnimations?.().forEach(a => a.cancel())
+  bridge.style.opacity = 0
+  if (!key || key === 'free' || distance > 46 || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const depth = Math.max(1,distance + 1)
+  const span = Math.min(88, Math.min(glass.offsetWidth,glass.offsetHeight)*.88)
+  const x = side(key) ? (key === 'left' ? depth/2 : zone.clientWidth-depth/2) : center
+  const y = side(key) ? center : (key === 'top' ? depth/2 : zone.clientHeight-depth/2)
+  const angle = {left:0,right:180,top:90,bottom:-90}[key]
+  Object.assign(bridge.style,{left:x-depth/2+'px', top:y-span/2+'px',width:depth+'px',height:span+'px',
+    transform:'rotate('+angle+'deg)', opacity:String(limit(1-distance/46,0,.95))})
+  if (release && bridge.animate) {
+    bridge.animate([{opacity:0},{opacity:.9,offset:.58},{opacity:0}],{duration:620,fill:'forwards'})
+  }
+}
+function arrange(key, point, animate = true) {
+  const w = zone.clientWidth, h = zone.clientHeight
+  if (!w || !h) return
+  const vertical = side(key)
+  const scale = Math.min(1, w/432, (h-24)/404)
+  const width = (vertical ? 100 : 344)*scale, height = (vertical ? 404 : 164)*scale
+  const clampX = limit((point?.x ?? w/2)-width/2, 12, w-width-12)
+  const clampY = limit((point?.y ?? h/2)-height/2, 12, h-height-12)
+  const x = key === 'left' ? 12 : key === 'right' ? w-width-12 : clampX
+  const y = key === 'top' ? 12 : key === 'bottom' ? h-height-12 : clampY
+  glass.classList.toggle('dragging', !animate)
+  glass.classList.toggle('turning', animate && side(docked) !== vertical)
+  Object.assign(glass.style, {width:width+'px',height:height+'px',left:x+'px',top:y+'px',
+    borderRadius:26*scale+'px',fontSize:16*scale+'px'})
+  slots.forEach((slot,i) => {
+    slot.style.left = vertical ? '50%' : (14.9+i*23.4)+'%'
+    slot.style.top = vertical ? (12.5+i*25)+'%' : '50%'
+  })
+  docked = key
+  for (const button of positions) button.setAttribute('aria-pressed', String(key === button.dataset.edge))
+  contact(animate ? key : null,12,vertical ? y+height/2 : x+width/2,animate)
+  if (!animate) { bridge.style.opacity=0; void glass.offsetWidth; glass.classList.remove('dragging') }
+}
+glass.addEventListener('animationend',()=>glass.classList.remove('turning'))
+for (const button of positions) button.addEventListener('click',()=>arrange(button.dataset.edge))
+glass.addEventListener('pointerdown',e=>{
+  if (e.button !== 0 || drag) return
+  const frame = glass.getBoundingClientRect()
+  drag = {id:e.pointerId, x:e.clientX-frame.x, y:e.clientY-frame.y, key:docked}
+  glass.setPointerCapture(e.pointerId)
+  glass.classList.add('dragging')
+})
+glass.addEventListener('pointermove',e=>{
+  if (drag?.id !== e.pointerId) return
+  const frame = zone.getBoundingClientRect()
+  const dx = frame.width-glass.offsetWidth, dy = frame.height-glass.offsetHeight
+  let x = limit(e.clientX-frame.x-drag.x,1,dx-1), y = limit(e.clientY-frame.y-drag.y,1,dy-1)
+  const gaps = {left:x,right:dx-x,top:y,bottom:dy-y}
+  // A centered horizontal card may already be close to both sides on a phone.
+  const threshold = k => Math.min(30,(side(k) ? dx : dy)*.31)
+  const key = drag.key !== 'free' && gaps[drag.key] <= threshold(drag.key)*1.45 ? drag.key :
+    Object.keys(gaps).sort((a,b)=>gaps[a]-gaps[b])[0]
+  const d = gaps[key]
+  drag.key = d <= threshold(key)* (drag.key === key ? 1.45 : 1) ? key : 'free'
+  const pull = (12-d)*Math.pow(Math.max(0,1-d/46),2)
+  if (side(key)) x += key === 'left' ? pull : -pull
+  else y += key === 'top' ? pull : -pull
+  Object.assign(glass.style,{left:x+'px',top:y+'px'})
+  drag.point = {x:x+glass.offsetWidth/2,y:y+glass.offsetHeight/2}
+  contact(key,d+pull,side(key) ? drag.point.y : drag.point.x,false)
+})
+glass.addEventListener('lostpointercapture',e=>{
+  if (drag?.id !== e.pointerId) return
+  arrange(drag.key,drag.point)
+  drag = null
+})
+glass.addEventListener('pointercancel',()=>{ drag=null; arrange(docked) })
+function layoutDock() { if (!drag) arrange(docked, null, false) }
+if (typeof ResizeObserver === 'function') new ResizeObserver(layoutDock).observe(zone)
+else window.addEventListener('resize',layoutDock)
+layoutDock()

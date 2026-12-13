@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
-const tag = "v1.6.5"
+const tag = "v1.6.6"
 const source = resolve(".build", tag)
 const tool = resolve("Tools/build-site.mjs")
 const root = mkdtempSync(join(tmpdir(), "quota-site-test-"))
