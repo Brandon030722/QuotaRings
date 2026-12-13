@@ -28,7 +28,7 @@
 
 <p align="center">
   <a href="https://quota.youshu-archive.com/">官方网站与直接下载</a>　·　
-  <a href="https://github.com/Brandon030722/QuotaRings/releases/tag/v1.6.7">1.6.7 更新说明</a>　·　
+  <a href="https://github.com/Brandon030722/QuotaRings/releases/tag/v1.6.8">1.6.8 更新说明</a>　·　
   <a href="Android/README.md">Android 图文教程</a>　·　
   <a href="iOS/README.md">iPhone 图文教程</a>　·　
   <a href="https://github.com/Brandon030722/QuotaRings/releases/latest/download/SHA256SUMS.txt">下载校验清单</a>
@@ -47,13 +47,21 @@
 
 在电脑上点开网关的某一天，查看每个模型消耗的 Token 和调用次数。历史记录保存在本机。两种手机小组件都能从 Mac 接收加密的四环读数，支持不同账号和跨网络查看。
 
-## 1.6.7 更新
+## 1.6.8 更新
+
+**Mac 和 Windows 在有新版本时才提醒你。** 每次启动和运行期间每 6 小时，四环会在后台检查 GitHub 正式版。看到版本号和更新说明后，可以立即更新、稍后提醒，或只跳过这个版本。
+
+- **Mac 旧版** · 1.5.1 及以上用户右键四环 →「检查更新…」即可升级。更早版本请下载一次新版安装包。
+- **Windows 旧版** · 先右键四环退出，再下载运行一次 [1.6.8 安装包](https://github.com/Brandon030722/QuotaRings/releases/download/v1.6.8/QuotaRings-Windows.exe)。之后可直接在应用内升级。
+- Android 1.6.3 和 iPhone 1.6.2 沿用原文件，已配对的手机无需操作。
+
+### Mac 自动避让
 
 **在 Mac 上，四环会给桌面小组件留出位置。** 拖向日历或电池组件时，四环会在边上停住。沿着边缘继续拖，就能滑到旁边的空位。原生组件后来挪过来，四环也会主动让位。
 
 - 默认开启。右键四环 →「桌面显示」→「自动避让桌面小组件」可以单独关闭。按住 Option 只跳过屏幕吸附。
 - 只在本机判断可识别的桌面窗口边界，无需录屏。系统未提供独立边界或桌面空间不足时，仍可能重叠。
-- 本次更新 Mac 版。Windows 1.6.6.0 保持原有层级，Android 1.6.3 与 iPhone 1.6.2 沿用原文件。已有手机连接不需要重新配对。
+- Windows 保持原有桌面层级。
 
 ### Mac 和 Windows 贴边操作
 
@@ -75,7 +83,7 @@
 
 [模型花费、价格来源与提醒设置](docs/desktop-usage.md)　·　[网页版演示](https://quota.youshu-archive.com/#features)
 
-Mac 用户可以右键四环选择「检查更新…」。Windows 用户先右键退出旧版，再[下载并运行安装包](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Windows.exe)。Android 继续使用 1.6.3，iPhone 沿用 1.6.2。手机端无需重新安装或配对。
+Mac 用户可以右键四环选择「检查更新…」。Windows 1.6.8 起可直接检查更新，更早版本需要先退出，再[下载并运行安装包](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Windows.exe)。Android 继续使用 1.6.3，iPhone 沿用 1.6.2。手机端无需重新安装或配对。
 
 ## iPhone 小组件
 
@@ -134,13 +142,19 @@ Mac 和 Windows 都按当前用户安装。首次打开时，系统可能要求�
 
 **连接额度来源**，先在对应的桌面客户端登录。打开 Codex 或 Antigravity 使用一次，等待本机上报读数。要接入 Claude Code、API 余额或自定义网关，右键圆环选择来源。点击有读数的环打开详情，长按查看重置倒计时。
 
-## Mac 检查更新
+## 桌面版检查更新
 
-从 Mac 1.5.1 起，右键桌面四环，或点击菜单栏圆环，选择 **「检查更新…」**。应用会查询这个仓库的最新正式版。发现更高版本后会自动下载安装包和签名，通过验证后覆盖安装并重启。检查和下载时可以取消。网络异常时可点「重试」。
+Mac 和 Windows 从 1.6.8 起都会在启动时静默检查，运行期间每 6 小时再次检查。已是最新版或后台请求失败时不弹窗。右键四环，选择 **「检查更新…」** 可随时查看结果。Mac 也可以用菜单栏圆环打开同一入口。
 
-如果当前版本与正式版相同，会显示「已是最新版本」，应用继续运行，无需重复安装。更新请求只访问 GitHub 和它的发布文件下载服务。历史、网关配置和手机配对保存在应用包外。更新期间如有独立的后台同步任务，会继续按原计划运行。
+| 选择 | 结果 |
+| --- | --- |
+| 立即更新 | 下载并校验安装包，成功后替换程序并自动重启。检查和下载期间可取消。 |
+| 稍后提醒 | 推迟这个版本的自动提醒 6 小时，期间重新打开应用也有效。关闭提示窗口有相同效果。 |
+| 跳过此版本 | 停止这个版本的自动提醒。更高版本仍会提示，手动检查仍能安装跳过的版本。 |
 
-**从旧版升级**。如果菜单里已有「检查更新…」，直接点击即可。公开的 1.5.0（构建 5）和更早版本请先[下载 Mac 安装包](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-macOS.zip)，解压并双击 **Install Quota Rings.app**。通过源码构建时，也请使用安装器将应用装入当前用户的「应用程序」文件夹。
+更新只访问 GitHub 及其发布文件服务。两端都会检查 SHA-256 和发布签名，安装前保留旧程序。手动检查遇到网络错误可点「重试」。历史、网关配置、手机配对和同步任务均保存在安装目录之外。版本检查间隔与手机发送间隔互不影响。
+
+**从旧版升级** · Mac 1.5.1 至 1.6.7 需手动检查一次，确认找到新版后旧客户端会直接下载安装并重启。Mac 1.5.0 及更早版本请下载 [Mac 安装包](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-macOS.zip)。Windows 1.6.6.0 及更早版本请先退出，再运行[新版安装包](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Windows.exe)。
 
 ## 在 Android 上看四环
 
@@ -258,6 +272,7 @@ Mac 版内置配对引导和手机脚本。右键桌面四环或点菜单栏圆�
 | --- | --- |
 | 下载完整性 | 将文件的 SHA-256 与同一版本的 [校验清单](https://github.com/Brandon030722/QuotaRings/releases/latest/download/SHA256SUMS.txt) 对照。 |
 | Mac 应用内更新 | 内置公钥验证 [Ed25519 签名](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-macOS.zip.sig)，并检查包内版本、应用标识和代码签名。 |
+| Windows 应用内更新 | 内置公钥验证 [P-256 发布签名](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Windows.exe.sig)，并核对安装包 SHA-256 和程序版本。 |
 | Android 发布身份 | 使用 `apksigner verify --verbose --print-certs QuotaRings-Android.apk`，对照 [签名证书 SHA-256](Android/signing-cert.sha256)。 |
 | 手机同步 | Mac 使用 ChaCha20-Poly1305 加密，手机在本地验证消息并解密。中转服务可见网络地址、发送时间和随机频道名。[同步协议](iOS/Remote/Transport.swift) · [Android 解密](Android/src/app/quotarings/Relay.java) |
 | 项目许可 | 项目原创代码采用 [MIT](LICENSE)，允许修改、商用和再分发，须保留版权与许可声明。 |
@@ -278,6 +293,8 @@ make package     # 生成 Mac 通用安装包和手机包，均在 .build 目录
 ```
 
 发布 Mac 更新时，使用持有发布密钥的 Mac 执行 `make package`，再执行 `make sign-update`。将 `QuotaRings-macOS.zip` 和同目录下的 `QuotaRings-macOS.zip.sig` 一同上传 GitHub Release，并在校验清单中列出两份文件。正式标签使用 `v主版本.次版本.修订号`，与安装器和应用的版本对应。更新器会核对 GitHub 上的 SHA-256、Ed25519 签名、应用标识和版本，缺少签名或验证失败会停止安装。
+
+发布 Windows 更新时，把 Windows 测试机验证过的 EXE 放到 `.build/`，执行 `.build/sign-update --windows 1.6.8 .build/QuotaRings-Windows.exe`，将版本参数换为实际的三段程序版本。把 EXE 与同名 `.sig` 一起加入发布和 SHA-256 清单。沿用旧 Windows 包时同时沿用它的签名。独立维护者首次用 `.build/sign-update --windows-public-key` 生成公钥，写入 `Windows/UpdateKey.txt`，并将 `Windows/DesktopUpdate.cs` 的仓库地址换为自己的地址后重新构建。
 
 签名工具从当前用户的 macOS 钥匙串读取发布密钥。独立维护分支的发布者可用 `make .build/sign-update` 编译工具，执行 `.build/sign-update --public-key` 创建或读取自己的签名密钥并输出公钥。首次打包前将公钥写入 `Info.plist` 的 `UpdatePublicKey`，并把 `Sources/MacUpdate.swift` 的仓库地址改为自己的仓库。已经安装的客户端仅信任内置公钥。
 

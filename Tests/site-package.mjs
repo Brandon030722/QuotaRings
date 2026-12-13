@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
-const tag = "v1.6.7"
+const tag = "v1.6.8"
 const source = resolve(".build", tag)
 const tool = resolve("Tools/build-site.mjs")
 const root = mkdtempSync(join(tmpdir(), "quota-site-test-"))
@@ -17,7 +17,7 @@ const release = join(root, ".build", tag)
 const web = join(root, "Website")
 const site = join(root, ".build", "site")
 const names = [
-  "QuotaRings-macOS.zip", "QuotaRings-macOS.zip.sig", "QuotaRings-Windows.exe",
+  "QuotaRings-macOS.zip", "QuotaRings-macOS.zip.sig", "QuotaRings-Windows.exe", "QuotaRings-Windows.exe.sig",
   "QuotaRings-Android.apk", "QuotaRings-iOS.zip", "QuotaRingsGo.js", "SHA256SUMS.txt",
 ]
 const read = (...parts) => readFileSync(join(...parts))
@@ -57,8 +57,8 @@ try {
     assert.equal(asset.browser_download_url, `https://quota.youshu-archive.com/downloads/${tag}/${asset.name}`)
   }
   assert.equal(latest.assets.find(a => a.name.endsWith(".sig")).size, 64)
-  // Only the Mac package changes in this release.
-  assert.equal(sha256(read(release, "QuotaRings-Windows.exe")), "71c6eed5df350c3f327be8c224dee26b625ab7c13a36716b68254474133094db")
+  assert.match(read(release, "QuotaRings-Windows.exe.sig").toString(), /^1\.6\.8\n[A-Za-z0-9+/]{86}==\n$/)
+  // Mobile assets are unchanged in this desktop release.
   assert.equal(sha256(read(release, "QuotaRings-Android.apk")), "9506591bc38d330c7cf774cfa8b268ba36e5b176c03718c84a6c14672760574e")
   assert.equal(sha256(read(release, "QuotaRings-iOS.zip")), "b673e8c4242512368aac672cec4e3b38a99a3faf859960cda1d02822e1d889ae")
   assert.equal(sha256(read(release, "QuotaRingsGo.js")), "07c93a2002310fca638b95c4b62b81e62cd2425614d4f1b37b28d48741718e01")

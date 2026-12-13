@@ -9,7 +9,7 @@ New-Item -ItemType Directory -Path $root,(Split-Path $target) -Force | Out-Null
 Copy-Item Windows $root -Recurse
 Copy-Item ModelRates.tsv,OpenAI-Blossom.svg $root
 $env:QR_TEST_ASSETS = $root
-$key = [Security.Cryptography.ECDsa]::Create([Security.Cryptography.ECCurve]::NamedCurves.nistP256)
+$key = [System.Security.Cryptography.ECDsaCng]::new(256)
 $q = $key.ExportParameters($false).Q
 [IO.File]::WriteAllText("$root\Windows\UpdateKey.txt", [Convert]::ToBase64String([byte[]]($q.X + $q.Y)))
 $program = Get-Content "$root\Windows\Program.cs" -Raw
@@ -32,6 +32,8 @@ $panel = $panel.Replace('if (!window.IsVisible) window.Show();',
     'if (!window.IsVisible) window.Show(); if (prompt) window.Dispatcher.BeginInvoke(new Action(Install));')
 $panel = $panel.Replace('void Failure(Exception e) => Draw(', 'void Failure(Exception e) { File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("QR_TEST_ASSETS"),"failure"),e.ToString()); Draw(')
 $panel = $panel.Replace('再重试。", "failed");','再重试。", "failed"); }')
+$panel = $panel.Replace('if (interactive && !current.IsCancellationRequested) Failure(ex);','if (!current.IsCancellationRequested) Failure(ex);')
+if (!$client.Contains('metadata.json') -or !$panel.Contains('new Action(Install)') -or !$program.Contains('"confirmed"')) { throw "Upgrade fixture no longer matches the application" }
 $panel | Set-Content "$root\Windows\UpdatePanel.cs" -Encoding utf8
 $exe = "$root\QuotaRings-Windows.exe"
 foreach ($version in "1.0.0", "2.0.0") {

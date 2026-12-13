@@ -1,4 +1,4 @@
-// Run from the repository root after downloading the seven published release assets.
+// Run from the repository root after downloading the eight published release assets.
 import { createHash } from "node:crypto"
 import {
   lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync,
@@ -7,11 +7,11 @@ import {
 import { dirname, join, posix } from "node:path"
 
 const origin = "https://quota.youshu-archive.com"
-const tag = "v1.6.7"
+const tag = "v1.6.8"
 // Pin the verified release, including the exact file names and order in its manifest.
-const manifestHash = "842e3d42904a64eb41111c05504f0078675802ae539e85aa135faee904908ccf"
+const manifestHash = "27c91f4319f1512520117c7de3c18a1ba786bf8e25f057b61d45e9b576bccc27"
 const downloads = [
-  "QuotaRings-macOS.zip", "QuotaRings-macOS.zip.sig", "QuotaRings-Windows.exe",
+  "QuotaRings-macOS.zip", "QuotaRings-macOS.zip.sig", "QuotaRings-Windows.exe", "QuotaRings-Windows.exe.sig",
   "QuotaRings-Android.apk", "QuotaRings-iOS.zip", "QuotaRingsGo.js",
 ]
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex")
