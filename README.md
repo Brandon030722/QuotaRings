@@ -28,7 +28,7 @@
 
 <p align="center">
   <a href="https://quota.youshu-archive.com/">官方网站与直接下载</a>　·　
-  <a href="https://github.com/Brandon030722/QuotaRings/releases/tag/v1.6.8">1.6.8 更新说明</a>　·　
+  <a href="https://github.com/Brandon030722/QuotaRings/releases/tag/v1.6.9">1.6.9 更新说明</a>　·　
   <a href="Android/README.md">Android 图文教程</a>　·　
   <a href="iOS/README.md">iPhone 图文教程</a>　·　
   <a href="https://github.com/Brandon030722/QuotaRings/releases/latest/download/SHA256SUMS.txt">下载校验清单</a>
@@ -47,19 +47,26 @@
 
 在电脑上点开网关的某一天，查看每个模型消耗的 Token 和调用次数。历史记录保存在本机。两种手机小组件都能从 Mac 接收加密的四环读数，支持不同账号和跨网络查看。
 
-## 1.6.8 更新
+## 1.6.9 更新
+
+**Mac 上的四环可以贴着其他桌面组件滑动。** 拖近日历或电池，靠近的一侧会伸出一道玻璃弧光。沿边移动，弧光跟着指针走。松手后轻轻回弹，两个组件之间仍留有间隙。[拖动官网演示](https://quota.youshu-archive.com/#features)
+
+- Mac 1.6.8 用户重新启动后会自动检查正式版，看到 1.6.9 提示后点击「立即更新」。也可右键四环选择「检查更新…」。
+- 本次只更新 Mac。Windows 1.6.8.0 和手机端无需升级。
+
+### 桌面版更新提醒
 
 **Mac 和 Windows 在有新版本时才提醒你。** 每次启动和运行期间每 6 小时，四环会在后台检查 GitHub 正式版。看到版本号和更新说明后，可以立即更新、稍后提醒，或只跳过这个版本。
 
-- **Mac 旧版** · 1.5.1 及以上用户右键四环 →「检查更新…」即可升级。更早版本请下载一次新版安装包。
-- **Windows 旧版** · 先右键四环退出，再下载运行一次 [1.6.8 安装包](https://github.com/Brandon030722/QuotaRings/releases/download/v1.6.8/QuotaRings-Windows.exe)。之后可直接在应用内升级。
+- **Mac 旧版** · 1.5.1 至 1.6.7 用户右键四环 →「检查更新…」即可升级。更早版本请下载一次新版安装包。
+- **Windows 1.6.8 之前的版本** · 先右键四环退出，再下载运行一次 [1.6.8 安装包](https://github.com/Brandon030722/QuotaRings/releases/download/v1.6.9/QuotaRings-Windows.exe)。之后可直接在应用内升级。
 - Android 1.6.3 和 iPhone 1.6.2 沿用原文件，已配对的手机无需操作。
 
 ### Mac 自动避让
 
 **在 Mac 上，四环会给桌面小组件留出位置。** 拖向日历或电池组件时，四环会在边上停住。沿着边缘继续拖，就能滑到旁边的空位。原生组件后来挪过来，四环也会主动让位。
 
-- 默认开启。右键四环 →「桌面显示」→「自动避让桌面小组件」可以单独关闭。按住 Option 只跳过屏幕吸附。
+- 默认开启。右键四环 →「桌面显示」→「自动避让桌面小组件」可以单独关闭。按住 Option 拖动可暂时跳过吸附，仍会避让。开启「减弱动态效果」后不会拉伸或回弹。
 - 只在本机判断可识别的桌面窗口边界，无需录屏。系统未提供独立边界或桌面空间不足时，仍可能重叠。
 - Windows 保持原有桌面层级。
 
@@ -68,7 +75,7 @@
 **把四环拖到桌面边缘。** 玻璃会向边缘拉伸，松手后轻轻回弹。贴在左右时四环收成一列，顶部、底部保持横排，往屏幕中央拉开就能恢复。竖排时详情和完成提醒会向屏幕内侧展开。
 
 - 右键 →「贴边位置」可手动指定位置。Mac 先进入「桌面显示」。关闭「保持置顶」，普通窗口就能盖住四环。
-- 按住 Mac 的 Option 或 Windows 的 Alt 拖动可跳过这一次吸附，也可在菜单中取消「靠近屏幕边缘自动吸附」。
+- 按住 Mac 的 Option 或 Windows 的 Alt 拖动可跳过这一次吸附，也可在菜单中关闭自动吸附。
 - [在官网拖动四环试试看](https://quota.youshu-archive.com/#features) · [桌面操作说明](docs/desktop-usage.md)
 
 ### 花费与任务提醒
