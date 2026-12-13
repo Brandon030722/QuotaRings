@@ -315,6 +315,18 @@ namespace QuotaRings
             values[3] = sample;
             hovering = -1;
             if (destination == "widget") { Draw(); return this; }
+            if (destination == "column" || destination == "column-bubble")
+            {
+                SelectSlot(-1);
+                MoveTo(destination == "column" ? SnapEdge.Left : SnapEdge.Right,false);
+                if (!Vertical || Width != 110 || Height != 428) throw new Exception("Column dimensions");
+                for (int n=0;n<4;n++)
+                    if (SlotAt(new Point(Width/2,RowCenter(n))) != order[n]) throw new Exception("Vertical hit region");
+                if (!bubble.IsVisible || bubble.Height != 64 || bubble.Left < WorkArea().Left ||
+                    (docked == SnapEdge.Left ? bubble.Left < Left+Width : bubble.Left+bubble.Width > Left))
+                    throw new Exception("Side bubble location");
+                return destination == "column" ? this : bubble;
+            }
             if (destination == "bubble")
             {
                 Enqueue(new TurnDone("codex","gpt-5.4","整理本周各平台全部额度和费用并生成报告",DateTimeOffset.Now,"demo"));

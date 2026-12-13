@@ -216,24 +216,50 @@ namespace QuotaRings
             caption.FontFamily = bubble.FontFamily;
             line.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
             caption.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
-            bubble.Width = Math.Min(350,Math.Max(198,Math.Ceiling(Math.Max(line.DesiredSize.Width,caption.DesiredSize.Width)) + 69));
-            bubble.Left = Math.Max(area.Left+6,Math.Min(x-bubble.Width/2,area.Right-bubble.Width-6));
+            double bodyWidth = Math.Min(350,Math.Max(198,Math.Ceiling(Math.Max(line.DesiredSize.Width,caption.DesiredSize.Width)) + 69));
+            bubble.Width = bodyWidth + (Vertical ? 7 : 0);
+            bubble.Height = Vertical ? 64 : 62;
             bool above = Top-bubble.Height-3 >= area.Top+6;
-            if (inspector.IsVisible && inspector.Top < Top && Top+Height+bubble.Height+9 < area.Bottom) above = false;
-            double edge = above ? Top : Top+Height;
-            if (inspector.IsVisible && above == (inspector.Top < Top)) edge = above ? inspector.Top : inspector.Top+inspector.Height;
-            bubble.Top = Math.Max(area.Top+6,Math.Min(above ? edge-bubble.Height-3 : edge+3,area.Bottom-bubble.Height-6));
-
+            bool left = FrameNow.MidX < area.Left+area.Width/2;
+            StreamGeometry outline;
+            if (Vertical) {
+                double y = Top + (slot < 0 ? Height/2 : RowCenter(Array.IndexOf(order,slot)));
+                double sideX = left ? Left+Width+3 : Left-bubble.Width-3;
+                double top = Math.Max(area.Top+6,Math.Min(y-32,area.Bottom-70));
+                bool shifted = false;
+                if (inspector.IsVisible && new Rect(sideX,top,bubble.Width,bubble.Height).IntersectsWith(
+                       new Rect(inspector.Left,inspector.Top,inspector.Width,inspector.Height))) {
+                    double outside = left ? inspector.Left+inspector.Width+4 : inspector.Left-bubble.Width-4;
+                    if (outside >= area.Left+6 && outside+bubble.Width <= area.Right-6) sideX = outside;
+                    else {
+                        top = inspector.Top+inspector.Height+74 <= area.Bottom
+                            ? inspector.Top+inspector.Height+4 : Math.Max(area.Top+6,inspector.Top-68);
+                        shifted = true;
+                    }
+                }
+                bubble.Left = Math.Max(area.Left+6,Math.Min(sideX,area.Right-bubble.Width-6));
+                bubble.Top = top;
+                double? tip = slot < 0 || shifted ? (double?)null : Math.Max(24,Math.Min(40,y-top));
+                outline = BubbleOutline(bubble.Height,bubble.Width,true,tip).Clone();
+                outline.Transform = new MatrixTransform(new Matrix(0,1,left ? -1 : 1,0,left ? bubble.Width : 0,0));
+            } else {
+                bubble.Left = Math.Max(area.Left+6,Math.Min(x-bubble.Width/2,area.Right-bubble.Width-6));
+                if (inspector.IsVisible && inspector.Top < Top && Top+Height+bubble.Height+9 < area.Bottom) above = false;
+                double edge = above ? Top : Top+Height;
+                if (inspector.IsVisible && above == (inspector.Top < Top)) edge = above ? inspector.Top : inspector.Top+inspector.Height;
+                bubble.Top = Math.Max(area.Top+6,Math.Min(above ? edge-bubble.Height-3 : edge+3,area.Bottom-bubble.Height-6));
+                double? pointer = slot < 0 ? (double?)null : Math.Max(25, Math.Min(x - bubble.Left, bubble.Width - 25));
+                outline = BubbleOutline(bubble.Width,bubble.Height,above,pointer);
+            }
             var canvas = new Canvas();
-            double? pointer = slot < 0 ? (double?)null : Math.Max(25, Math.Min(x - bubble.Left, bubble.Width - 25));
             var shell = new Path {
                 Width = bubble.Width, Height = bubble.Height, Stretch = Stretch.None,
-                Data = BubbleOutline(bubble.Width, bubble.Height, above, pointer),
+                Data = outline,
                 Fill = new SolidColorBrush(Color.FromArgb(247,43,45,49)),
                 Stroke = White(64), StrokeThickness = 0.75, StrokeLineJoin = PenLineJoin.Round
             };
             Place(canvas, shell, 0, 0);
-            var row = new DockPanel { Width = bubble.Width - 28, Height = 55 };
+            var row = new DockPanel { Width = bodyWidth - 28, Height = 55 };
             var tick = Label("✓",15,new SolidColorBrush(Color.FromRgb(23,41,31)),true);
             tick.TextAlignment=TextAlignment.Center;
             row.Children.Add(new Border { Width=23,Height=23,Background=Mint,CornerRadius=new CornerRadius(12),Child=tick,
@@ -242,7 +268,7 @@ namespace QuotaRings
             body.Children.Add(line);
             body.Children.Add(caption);
             row.Children.Add(body);
-            Place(canvas, row, 14, above ? 0 : 7);
+            Place(canvas, row, Vertical && left ? 21 : 14, Vertical ? 4.5 : above ? 0 : 7);
             bubble.Content = canvas;
         }
     }

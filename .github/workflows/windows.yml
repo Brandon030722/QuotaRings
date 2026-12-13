@@ -76,4 +76,6 @@ jobs:
             .build/Windows-trend.png
             .build/Windows-costs.png
             .build/Windows-bubble.png
+            .build/Windows-column.png
+            .build/Windows-column-bubble.png
           if-no-files-found: error

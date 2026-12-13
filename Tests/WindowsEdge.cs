@@ -1,0 +1,45 @@
+#if PORTABLE_TEST
+using System;
+
+namespace QuotaRings
+{
+    static class WindowsEdge
+    {
+        static int cases;
+        static void Check(bool condition) {
+            cases++;
+            if (!condition) throw new Exception("Edge geometry assertion " + cases);
+        }
+
+        internal static void Run()
+        {
+            foreach (var area in new[] {new SnapRect(0,0,1920,1040),new SnapRect(-1440,-1120,1440,2520),
+                                       new SnapRect(40,20,1024,720)})
+            foreach (bool compact in new[] {true,false})
+            foreach (var edge in EdgeSnap.Edges) {
+                var center = new SnapRect(area.MidX,area.MidY,0,0);
+                var frame = EdgeSnap.Place(center,edge,area,compact);
+                Check(EdgeSnap.Side(edge) == (frame.H > frame.W));
+                Check(Math.Abs(frame.Gap(edge,area)-10)<.001);
+                var detached = EdgeSnap.Place(frame,SnapEdge.None,area,compact,edge);
+                Check(detached.Gap(edge,area) > EdgeSnap.Capture);
+                foreach (var d in new[] {-20,0,8,10,30,32,33,40,53,54,55,65,70,120}) {
+                    var raw = frame.Shift(edge,d-10);
+                    var start = EdgeSnap.Attract(raw,area,SnapEdge.None,true);
+                    var hold = EdgeSnap.Attract(raw,area,edge,true);
+                    var skip = EdgeSnap.Attract(raw,area,edge,false);
+                    Check(start.Candidate == (d<=32 ? edge : SnapEdge.None));
+                    Check(hold.Candidate == (d<=54 ? edge : SnapEdge.None));
+                    Check(skip.Candidate == SnapEdge.None && skip.Frame.Equals(raw));
+                    Check(hold.Tension >= 0 && hold.Tension <= 1);
+                    var end = EdgeSnap.Place(hold.Frame,hold.Candidate,area,compact);
+                    Check(end.X >= area.X && end.Y >= area.Y && end.Right <= area.Right && end.Bottom <= area.Bottom);
+                    Check(EdgeSnap.Tween(hold.Frame,end,hold.Candidate,1).Equals(end));
+                    if (d>54) Check(end.W > end.H);
+                }
+            }
+            Console.WriteLine("PASS Windows edge geometry, logical coordinates, four sides, motion, bypass: " + cases);
+        }
+    }
+}
+#endif

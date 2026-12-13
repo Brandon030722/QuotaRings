@@ -11,7 +11,42 @@ enum DesktopChecks {
         try await sessions(root)
         hub()
         geometry()
+        edges()
         print("PASS · desktop cost precedence and rate overrides, schema upgrade, JSONL, Hub, privacy and bubble placement")
+    }
+
+    private static func edges() {
+        for area in [CGRect(x:0,y:35,width:1300,height:740), CGRect(x:-1440,y:-1120,width:1440,height:2560)] {
+            for style in CardLayout.allCases {
+                for edge in SnapEdge.allCases {
+                    let anchor = CGPoint(x:area.midX, y:area.midY)
+                    let frame = EdgeSnap.place(center:anchor,size:edge.side ? style.column : style.size,in:area,edge:edge)
+                    precondition(area.contains(frame) && edge.gap(frame,in:area) == 10)
+                    for i in 0..<4 {
+                        let point = style.ring(i,progress:edge.side ? 1 : 0)
+                        precondition(style.hitBox(i,vertical:edge.side).contains(point))
+                        if edge.side {
+                            let p = BubblePlacement(host:frame,anchor:point.y,screen:area,avoiding:nil,width:255)
+                            precondition(p.side == edge && p.pointer != nil && area.contains(p.rect) && !p.rect.intersects(frame))
+                            precondition(abs((p.rect.maxY - p.pointer!) - (frame.maxY - point.y)) < 1)
+                            let path = BubbleShape(pointer:p.pointer,above:true,side:edge).path(in:p.rect)
+                            precondition(abs(path.boundingRect.width - (p.rect.width - 1)) < 0.5)
+                            let avoid = BubblePlacement(host:frame,anchor:point.y,screen:area,avoiding:p.rect,width:255)
+                            precondition(!avoid.rect.intersects(p.rect) && area.contains(avoid.rect))
+                        }
+                    }
+                    for d in [-15, 0, 10, 32, 40, 54, 60, 80] {
+                        let test = edge.shift(frame, by:CGFloat(d) - 10)
+                        let pull = EdgeSnap.pull(test,in:area,latched:nil,enabled:true)
+                        precondition(pull.candidate == (d <= 32 ? edge : nil))
+                        precondition(EdgeSnap.pull(test,in:area,latched:edge,enabled:true).candidate == (d <= 54 ? edge : nil))
+                        let free = EdgeSnap.pull(test,in:area,latched:edge,enabled:false)
+                        precondition(free.frame == test && free.candidate == nil)
+                    }
+                }
+            }
+        }
+        print("PASS · edge snap, hysteresis, negative screens, all layouts, side bubble pointers and hit regions")
     }
 
     private static func prices() throws {

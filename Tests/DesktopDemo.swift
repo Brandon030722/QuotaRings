@@ -14,7 +14,7 @@ import AppKit
     lazy var history = QuotaHistory(file: temp.appendingPathComponent("test.sqlite"))
     lazy var bubbles = CompletionBubble(host: window, locate: { [weak self] s in
         guard let self, let index = self.sources.firstIndex(of: s) else { return nil }
-        return self.card.style.centers[index]
+        return self.card.ringAnchor(index)
     }, avoiding: { [weak self] in self?.inspector.visibleFrame })
 
     static func main() {
@@ -80,15 +80,99 @@ import AppKit
             menu.addItem(withTitle: "退出测试", action: #selector(self.quit), keyEquivalent: "").target = self
             NSMenu.popUpContextMenu(menu, with:event, for:self.card)
         }
+        card.didMove = { [weak self] in self?.card.moving?() }
         card.moving = { [weak self] in
             guard let self else { return }
-            if let index = self.card.selected { self.inspector.reposition(anchor:self.card.style.centers[index]) }
+            if let index = self.card.selected { self.inspector.reposition(anchor:self.card.ringAnchor(index)) }
             self.bubbles.reposition()
         }
         bubbles.preview = { TurnDone(.codex,"gpt-5.4","示例 · 整理今日用量",Date(),UUID().uuidString) }
         window.orderFrontRegardless()
-        NSApp.activate(ignoringOtherApps:true)
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--edge-check" {
+            Task { await self.checkEdges(output:URL(fileURLWithPath:CommandLine.arguments[2])) }
+        } else { NSApp.activate(ignoringOtherApps:true) }
     }
+    // Exercise the real non-activating panel on each connected screen with synthetic readings only.
+    func checkEdges(output: URL) async {
+        func wait(_ ms: Int) async { try? await Task.sleep(for:.milliseconds(ms)) }
+        func capture(_ view:NSView, _ name:String) {
+            view.layoutSubtreeIfNeeded()
+            guard let bmp = view.bitmapImageRepForCachingDisplay(in:view.bounds) else { fatalError("bitmap") }
+            view.cacheDisplay(in:view.bounds, to:bmp)
+            try! bmp.representation(using:.png,properties:[:])!.write(to:output.appendingPathComponent(name+".png"))
+        }
+        let dock = card.dock
+        let motion = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        await wait(450)
+        capture(card,"horizontal")
+        for (i,screen) in NSScreen.screens.enumerated() {
+            let area = screen.visibleFrame
+            dock.reset(on:screen)
+            for edge in SnapEdge.allCases {
+                let raw = EdgeSnap.place(center:CGPoint(x:area.midX,y:area.midY),size:window.frame.size,in:area,edge:edge)
+                let near = edge.shift(raw,by:12)
+                dock.drag(origin:near.origin,cursor:CGPoint(x:near.midX,y:near.midY),bypass:false)
+                await wait(55)
+                if motion, let film = NSApp.windows.first(where:{ $0.isVisible && $0.contentView is MeniscusView }) {
+                    precondition(film.ignoresMouseEvents)
+                    capture(film.contentView!,"contact-"+edge.rawValue)
+                } else if motion { fatalError("Missing edge contact") }
+                dock.settle()
+                await wait(126)
+                if motion && edge == .left {
+                    precondition(card.portrait > 0 && card.portrait < 1)
+                    capture(card,"transition")
+                }
+                await wait(440)
+                precondition(!NSApp.windows.contains(where:{ $0.isVisible && $0.contentView is MeniscusView }))
+                precondition(dock.edge == edge && card.vertical == edge.side && area.contains(window.frame))
+                precondition(abs(edge.gap(window.frame,in:area)-10) < 1)
+                for index in 0..<4 {
+                    let p = card.style.ring(index,progress:card.portrait)
+                    precondition(card.index(at:CGPoint(x:p.x, y:card.bounds.height-p.y)) == index)
+                }
+                if edge.side {
+                    capture(card,"column-\(i)-"+edge.rawValue)
+                    details(2)
+                    await wait(180)
+                    precondition(inspector.visibleFrame.map { area.contains($0) && !$0.intersects(window.frame) } == true)
+                    bubbles.enqueue(TurnDone(.claude,"Claude","整理报告",Date(),UUID().uuidString))
+                    await wait(230)
+                    let alert = NSApp.windows.first { $0.isVisible && $0.title.hasSuffix("任务完成") }!
+                    precondition(area.contains(alert.frame) && !alert.frame.intersects(window.frame))
+                    precondition(!alert.frame.intersects(inspector.visibleFrame!))
+                    capture(alert.contentView!, "bubble-"+edge.rawValue)
+                    bubbles.clear()
+                    inspector.hide()
+                    let origin = window.frame.origin
+                    dock.restore(origin:origin,previousHeight:window.frame.height,scale:1,saved:edge,firstUse:false)
+                    precondition(window.frame.origin == origin && card.vertical)
+                }
+                print("PASS display \(i) \(edge.rawValue) \(window.frame)")
+            }
+            dock.drag(origin:CGPoint(x:area.minX+2,y:area.midY),cursor:CGPoint(x:area.minX+15,y:area.midY),bypass:true)
+            dock.settle()
+            await wait(330)
+            precondition(dock.edge == nil && !card.vertical)
+        }
+        for layout in CardLayout.allCases {
+            card.style = layout
+            dock.pin(.right)
+            dock.finish()
+            dock.reflow(scale:1.25)
+            await wait(50)
+            capture(card,layout.rawValue)
+            dock.pin(nil)
+            dock.finish()
+            precondition(!card.vertical)
+            precondition(SnapEdge.right.gap(window.frame,in:window.screen!.visibleFrame) > EdgeSnap.capture)
+        }
+        EdgeDock.desktopMode(window,floating:false)
+        precondition(window.level.rawValue < NSWindow.Level.normal.rawValue)
+        print("PASS desktop level, animation, contacts, anchors, restore, resize and bypass")
+        quit()
+    }
+
     func data(_ index: Int) -> DetailData {
         let source = sources[index]
         let meter = Meter("5 小时", remaining: Double(76-index*8), reset: Date().addingTimeInterval(10500))!
@@ -107,7 +191,7 @@ import AppKit
             self.inspector.update(self.data(index))
         }
         card.selected = index
-        inspector.show(model,beside:window,anchor:card.style.centers[index])
+        inspector.show(model,beside:window,anchor:card.ringAnchor(index))
         bubbles.reposition()
     }
     @objc func trigger(_ sender: NSMenuItem) {

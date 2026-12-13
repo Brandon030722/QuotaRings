@@ -16,7 +16,8 @@ namespace QuotaRings
     public class Appearance
     {
         public bool Compact, Top, Follow;
-        public string Bubbles;
+        public string Bubbles, Dock;
+        public bool? SnapEnabled;
         public double? Left, TopEdge;
     }
 
@@ -36,7 +37,6 @@ namespace QuotaRings
         readonly Appearance options;
         readonly int[] order = { 0, 1, 2, 3 };
         int selected = -1, pressed = -1, hovering = -1;
-        Point start;
         bool comparing, pinned, moving, popup, checkingSwitch;
         long proxyStamp;
         string proxyModel, proxyId;
@@ -49,6 +49,10 @@ namespace QuotaRings
             options = demo ? new Appearance() : Storage.Load("appearance", new Appearance());
             Antigravity.ShowNames = Mode == BubbleMode.Title;
             Topmost = options.Top;
+            ShowActivated = false;
+            if (SnapEnabled && Enum.TryParse(options.Dock,out SnapEdge saved) && Enum.IsDefined(typeof(SnapEdge),saved))
+                docked = saved;
+            portrait = EdgeSnap.Side(docked) ? 1 : 0;
             SetDimensions();
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             if (options.Left.HasValue && options.TopEdge.HasValue &&
@@ -76,7 +80,8 @@ namespace QuotaRings
             }
             Loaded += delegate {
                 inspector.Owner = this;
-                if (!demo) { SaveView(); Tick(); timer.Start(); }
+                SetupDock();
+                if (!demo) { Tick(); timer.Start(); }
             };
             LocationChanged += delegate { Reposition(); };
             Closed += delegate { timer.Stop(); hold.Stop(); bubbleTimer.Stop(); };
@@ -96,7 +101,14 @@ namespace QuotaRings
             MouseLeftButtonDown += BeginPress;
             MouseMove += MovePress;
             MouseLeftButtonUp += EndPress;
-            LostMouseCapture += delegate { hold.Stop(); comparing = false; pressed = -1; Draw(); };
+            LostMouseCapture += delegate {
+                hold.Stop();
+                comparing = false;
+                pressed = -1;
+                if (tracking && attraction.HasValue) MoveTo(attraction.Value.Candidate,false);
+                tracking = false;
+                Draw();
+            };
             MouseWheel += delegate(object sender, MouseWheelEventArgs e) {
                 int i = SlotAt(e.GetPosition(card));
                 if (i < 0 || values[i].Meters.Count < 2) return;
@@ -113,14 +125,16 @@ namespace QuotaRings
 
         void SetDimensions()
         {
-            Width = options.Compact ? 214 : 428;
-            Height = options.Compact ? 102 : 128;
+            Width = Vertical ? (options.Compact ? 72 : 110) : (options.Compact ? 214 : 428);
+            Height = Vertical ? (options.Compact ? 282 : 428) : (options.Compact ? 102 : 128);
         }
 
         double Center(int column) => options.Compact ? 31.5 + column * 50.4 : 61 + 102 * column;
 
         int SlotAt(Point point)
         {
+            if (point.X < 0 || point.X >= Width || point.Y < 0 || point.Y >= Height) return -1;
+            if (Vertical) return order[(int)(point.Y*4/Height)];
             if (point.Y < 5 || point.Y > Height - 5) return -1;
             for (int i = 0; i < 4; i++)
                 if (Math.Abs(Center(i) - point.X) < (options.Compact ? 24 : 45)) return order[i];
@@ -129,33 +143,40 @@ namespace QuotaRings
 
         void BeginPress(object sender, MouseButtonEventArgs e)
         {
-            start = e.GetPosition(card);
-            pressed = SlotAt(start);
-            if (pressed < 0) { DragMove(); SaveView(); return; }
+            FinishAnimation();
+            pointerDown = Pointer();
+            dragOrigin = FrameNow;
+            pressed = SlotAt(e.GetPosition(card));
+            reordering = pressed >= 0 && Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
             moving = false;
-            CaptureMouse();
-            hold.Start();
+            tracking = CaptureMouse();
+            if (tracking && pressed >= 0 && !reordering) hold.Start();
         }
 
         void MovePress(object sender, MouseEventArgs e)
         {
-            if (pressed < 0 || e.LeftButton != MouseButtonState.Pressed || (start - e.GetPosition(card)).Length < 5) return;
+            if (!tracking || e.LeftButton != MouseButtonState.Pressed) return;
+            if (!moving && (Pointer()-pointerDown).Length < (comparing ? 12 : 5)) return;
             moving = true;
             hold.Stop();
-            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) return;
-            ReleaseMouseCapture();
-            DragMove();
-            SaveView();
+            if (comparing) { comparing = false; Draw(); }
+            if (!reordering) PullCard();
         }
 
         void EndPress(object sender, MouseButtonEventArgs e)
         {
-            if (pressed < 0) return;
+            if (!tracking) return;
             int from = pressed, to = SlotAt(e.GetPosition(card));
             bool held = comparing;
+            tracking = false;
+            if (moving && !reordering) PullCard();
             ReleaseMouseCapture();
-            if (held || to < 0) return;
-            if (moving && to != from && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+            if (moving && !reordering) {
+                MoveTo(attraction.Value.Candidate,true);
+                return;
+            }
+            if (held || from < 0 || to < 0) return;
+            if (moving && to != from && reordering)
             {
                 var positions = (int[])order.Clone();
                 Swap(positions, Array.IndexOf(order, from), Array.IndexOf(order, to));
@@ -186,6 +207,8 @@ namespace QuotaRings
         {
             if (demo) return;
             options.Left = Left; options.TopEdge = Top;
+            options.SnapEnabled = SnapEnabled;
+            options.Dock = docked.ToString();
             Storage.Save("appearance", options);
             Storage.Save("slots", slots);
         }
@@ -215,7 +238,7 @@ namespace QuotaRings
             return (t.Days > 0 ? $"{t.Days}天 " : "") + t.ToString(@"hh\:mm\:ss");
         }
 
-        void Draw()
+        void Draw(bool includeDetails = true)
         {
             card.Children.Clear();
             for (int column = 0; column < 4; column++)
@@ -225,10 +248,12 @@ namespace QuotaRings
                 var a = values[i];
                 bool wide = !options.Compact;
                 double width = wide ? 90 : 48, diameter = wide ? 58.95 : 39.3;
-                double center = wide ? 51.5 : 41.3;
+                double rowTop = EdgeSnap.Mix(5,column*Height/4,portrait);
+                double center = EdgeSnap.Mix(wide ? 51.5 : 41.3,RowCenter(column),portrait) - rowTop;
+                double foldAmount = Math.Sin(Math.PI*portrait);
                 bool stale = notices[i] != null || a.ResetAt <= Sources.Now;
                 string hint = p?.Name ?? "添加来源";
-                var hit = new Canvas { Width = width, Height = Height - 10, Background = Brushes.Transparent,
+                var hit = new Canvas { Width = width, Height = EdgeSnap.Mix(Height-10,Height/4,portrait), Background = Brushes.Transparent,
                     Cursor = Cursors.Hand, ToolTip = hint + (notices[i] == null ? "" : " · " + notices[i]) };
                 var dial = Dial(diameter, wide ? 5.85 : 3.9, Level(a));
                 dial.RenderTransformOrigin = new Point(.5, .5);
@@ -243,22 +268,23 @@ namespace QuotaRings
                 if (p == null) icon.Opacity = 0;
                 if (a.Updated == 0 && p != null) icon.Opacity = .52;
                 dial.Children.Add(icon);
-                Place(hit, dial, (width - diameter) / 2, center - 5 - diameter / 2);
+                Place(hit, dial, (width - diameter) / 2, center - diameter / 2);
                 string text = a.Updated == 0 ? "" : showTime ? Clock(a, true) : a.Display();
                 var number = Label(text, wide ? 16.5 : 10.5, White(240), true);
                 var box = new Viewbox { Width = width - 2, Height = wide ? 21 : 15, Child = number,
                     StretchDirection = StretchDirection.DownOnly };
-                Place(hit, box, 1, wide ? 81.5 : 63.3);
+                box.Opacity = 1 - EdgeSnap.Smooth((foldAmount-.2)/.54);
+                Place(hit, box, 1, center + EdgeSnap.Mix(wide ? 35 : 27,wide ? 30 : 19.5,portrait));
                 if (stale) { dial.Opacity = .53; number.Opacity = .53; }
                 var caption = Label(p == null ? "添加来源" :
                     p.Icon() == "codex" ? "Codex" : p.Icon() == "gemini" ? "Gemini" :
                     p.Icon() == "partner" ? "Claude/GPT" : p.Icon() == "claude" ? "Claude" : p.Name,
                     10.5, White(225));
                 caption.TextAlignment = TextAlignment.Center; caption.Width = width;
-                if (wide) Place(hit, caption, 0, 100);
+                if (wide && portrait == 0) Place(hit, caption, 0, 100);
                 Action<bool, int> animate = (over, milliseconds) => {
                     var duration = TimeSpan.FromMilliseconds(milliseconds);
-                    var zoom = new DoubleAnimation(over ? 1.065 : 1, duration);
+                    var zoom = new DoubleAnimation((over ? 1.065 : 1) - .16*foldAmount, duration);
                     scale.BeginAnimation(ScaleTransform.ScaleXProperty, zoom);
                     scale.BeginAnimation(ScaleTransform.ScaleYProperty, zoom);
                     lift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(over ? -3 : 0, duration));
@@ -268,9 +294,9 @@ namespace QuotaRings
                 animate(comparing || selected == i || hovering == i, 0);
                 hit.MouseEnter += delegate { hovering = i; animate(true, 130); };
                 hit.MouseLeave += delegate { if (hovering == i) hovering = -1; animate(comparing || selected == i, 130); };
-                Place(card, hit, Center(column) - width / 2, 5);
+                Place(card, hit, EdgeSnap.Mix(Center(column),Width/2,portrait) - width / 2, rowTop);
             }
-            DrawDetails();
+            if (includeDetails) DrawDetails();
         }
 
         Rect WorkArea()
@@ -292,6 +318,14 @@ namespace QuotaRings
             if (!IsLoaded) return;
             if (selected < 0) { PositionBubble(); return; }
             var area = WorkArea();
+            if (Vertical) {
+                double sideX = FrameNow.MidX < area.Left+area.Width/2 ? Left+Width+10 : Left-inspector.Width-10;
+                inspector.Left = Math.Max(area.Left+10,Math.Min(sideX,area.Right-inspector.Width-10));
+                double y = Top+RowCenter(Array.IndexOf(order,selected))-inspector.Height/2;
+                inspector.Top = Math.Max(area.Top+10,Math.Min(y,area.Bottom-inspector.Height-10));
+                PositionBubble();
+                return;
+            }
             var x = Left + Center(Array.IndexOf(order, selected)) - inspector.Width / 2;
             inspector.Left = Math.Max(area.Left + 10, Math.Min(x, area.Right - inspector.Width - 10));
             inspector.Top = Top + Height + 10 + inspector.Height < area.Bottom ?
@@ -349,8 +383,10 @@ namespace QuotaRings
             add("立即刷新", () => { Array.Clear(next, 0, 4); Tick(); }, false);
             add("最近使用的模型排在首位", () => { options.Follow = !options.Follow; SaveView(); Follow(); Draw(); }, options.Follow);
             menu.Items.Add(BubbleMenu());
-            add("保持置顶", () => { options.Top = Topmost = !Topmost; inspector.Topmost = pinned || Topmost; SaveView(); }, options.Top);
-            add("加宽四环", () => { options.Compact = !options.Compact; SetDimensions(); SaveView(); Draw(); Reposition(); }, !options.Compact);
+            add("保持置顶", () => { options.Top = Topmost = !Topmost; inspector.Topmost = pinned || Topmost; ApplyDesktopLevel(); SaveView(); }, options.Top);
+            add("靠近屏幕边缘自动吸附", ToggleSnap, SnapEnabled);
+            menu.Items.Add(EdgeMenu());
+            add("加宽四环", () => { FinishAnimation(); options.Compact = !options.Compact; MoveTo(docked,false); }, !options.Compact);
             menu.Items.Add(StartupMenuItem());
             menu.Items.Add(new Separator());
             add("退出 Quota Rings", Close, false);

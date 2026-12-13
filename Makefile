@@ -12,7 +12,7 @@ PHONE := .build/QuotaRingsGo.js iOS/Sync-iPhone.command iOS/Snapshot.js
 DEMO := .build/QuotaRingsTest.app/Contents
 desktop-demo: $(DEMO)/MacOS/QuotaRingsTest
 
-$(DEMO)/MacOS/QuotaRingsTest: $(CORE) Sources/CompletionBubble.swift Sources/SpendView.swift Sources/DetailPanel.swift Sources/TrendView.swift Sources/GlassCard.swift Tests/DesktopDemo.swift OpenAI-Blossom.svg ModelRates.tsv Makefile
+$(DEMO)/MacOS/QuotaRingsTest: $(CORE) Sources/CompletionBubble.swift Sources/SpendView.swift Sources/DetailPanel.swift Sources/TrendView.swift Sources/GlassCard.swift Sources/EdgeDock.swift Sources/EdgeSnap.swift Tests/DesktopDemo.swift OpenAI-Blossom.svg ModelRates.tsv Makefile
 	mkdir -p $(DEMO)/MacOS $(DEMO)/Resources
 	cp OpenAI-Blossom.svg ModelRates.tsv $(DEMO)/Resources/
 	printf '%s\n' '{ CFBundleExecutable = QuotaRingsTest; CFBundleIdentifier = "local.quota-rings.test"; CFBundleName = QuotaRingsTest; CFBundlePackageType = APPL; }' > $(DEMO)/Info.plist
@@ -56,7 +56,7 @@ $(APP)/Contents/MacOS/QuotaRings: $(DESKTOP) $(PHONE) .build/QuotaSender Info.pl
 	$(SWIFT) -parse-as-library -O $(DESKTOP) -o $@
 	codesign --force --sign - $(APP)
 
-.build/checks: $(CORE) Sources/DesktopFocus.swift Sources/CompletionBubble.swift Sources/SpendView.swift Sources/DetailPanel.swift Sources/TrendView.swift Tests/Checks.swift Tests/DesktopChecks.swift Tests/UpdateChecks.swift Makefile ModelRates.tsv
+.build/checks: $(CORE) Sources/EdgeSnap.swift Sources/DesktopFocus.swift Sources/CompletionBubble.swift Sources/SpendView.swift Sources/DetailPanel.swift Sources/TrendView.swift Tests/Checks.swift Tests/DesktopChecks.swift Tests/UpdateChecks.swift Makefile ModelRates.tsv
 	mkdir -p .build
 	cp ModelRates.tsv .build/
 	$(SWIFT) -parse-as-library $(filter %.swift,$^) -o $@

@@ -19,38 +19,6 @@ struct RingSlot: Equatable {
     }
 }
 
-enum CardLayout: String, CaseIterable {
-    case standard, wide, compact
-
-    var title: String {
-        switch self {
-        case .standard: return "标准 · 344 × 164"
-        case .wide: return "加宽 · 428 × 128"
-        case .compact: return "紧凑 · 214 × 102"
-        }
-    }
-
-    var size: NSSize {
-        switch self {
-        case .standard: return NSSize(width: 344, height: 164)
-        case .wide: return NSSize(width: 428, height: 128)
-        case .compact: return NSSize(width: 214, height: 102)
-        }
-    }
-
-    var centers: [CGFloat] {
-        switch self {
-        case .standard: return [51, 131.7, 212.3, 293]
-        case .wide: return [61, 163, 265, 367]
-        case .compact: return [31.5, 81.9, 132, 182.2]
-        }
-    }
-    var radius: CGFloat { size.height * 0.164 }
-    var ringY: CGFloat { self == .wide ? 51.5 : size.height * 0.405 }
-    var ringScale: CGFloat { self == .standard ? 1.6 : (self == .wide ? 1.5 : 1) }
-    var hitRadius: CGFloat { (centers[3] - centers[0]) / 6 }
-}
-
 final class GlassCard: NSView, NSViewToolTipOwner {
     static let base = CardLayout.standard.size
     var style = CardLayout.standard {
@@ -74,6 +42,21 @@ final class GlassCard: NSView, NSViewToolTipOwner {
     var openMenu: ((NSEvent, Int?) -> Void)?
     var didMove: (() -> Void)?
     var moving: (() -> Void)?
+    lazy var dock = EdgeDock(card: self)
+    var portrait: CGFloat {
+        get { drawing.portrait }
+        set {
+            guard newValue != drawing.portrait else { return }
+            drawing.portrait = newValue
+            needsLayout = true
+        }
+    }
+    var vertical: Bool { portrait >= 0.5 }
+    func ringAnchor(_ index: Int) -> CGFloat {
+        let point = style.ring(index, progress: portrait)
+        let size = style.footprint(portrait)
+        return vertical ? point.y * bounds.height / size.height : point.x * bounds.width / size.width
+    }
     var selected: Int? { didSet { drawing.selected = selected } }
     var desktopDimmed: Bool {
         get { drawing.desktopDimmed }
@@ -116,7 +99,8 @@ final class GlassCard: NSView, NSViewToolTipOwner {
     override func layout() {
         super.layout()
         backdrop.frame = bounds
-        let radius = style.radius * bounds.width / style.size.width
+        let radius = style.corner(portrait)
+            * bounds.width / style.footprint(portrait).width
         #if compiler(>=6.2)
         if #available(macOS 26.0, *), let surface = glass as? NSGlassEffectView {
             // Scale only the material so the wallpaper retains the fine detail of a desktop widget.
@@ -130,7 +114,7 @@ final class GlassCard: NSView, NSViewToolTipOwner {
         drawing.frame = bounds
         drawing.needsDisplay = true
         window?.invalidateShadow()
-        installTips()
+        if portrait == 0 || portrait == 1 { installTips() }
     }
 
     func update(_ slots: [RingSlot]) {
@@ -141,10 +125,12 @@ final class GlassCard: NSView, NSViewToolTipOwner {
 
     private func installTips() {
         removeAllToolTips()
-        let scale = bounds.width / style.size.width
-        let half = style.hitRadius - 1
-        for x in style.centers {
-            let rect = NSRect(x: (x - half) * scale, y: 8 * scale, width: 2 * half * scale, height: bounds.height - 16 * scale)
+        let size = vertical ? style.column : style.size
+        let scale = bounds.width / size.width
+        for i in 0..<4 {
+            let box = style.hitBox(i, vertical: vertical).insetBy(dx: 1, dy: 2)
+            let rect = NSRect(x: box.minX * scale, y: bounds.height - box.maxY * scale,
+                              width: box.width * scale, height: box.height * scale)
             addToolTip(rect, owner: self, userData: nil)
         }
     }
@@ -152,13 +138,12 @@ final class GlassCard: NSView, NSViewToolTipOwner {
     override func hitTest(_ point: NSPoint) -> NSView? { self }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    private func index(at point: NSPoint) -> Int? {
+    func index(at point: NSPoint) -> Int? {
         guard bounds.contains(point) else { return nil }
-        let x = point.x * style.size.width / bounds.width
-        let centers = style.centers
-        guard let index = centers.indices.min(by: { abs(x - centers[$0]) < abs(x - centers[$1]) }),
-              abs(x - centers[index]) <= style.hitRadius + 0.5 else { return nil }
-        return index
+        let size = vertical ? style.column : style.size
+        let p = CGPoint(x: point.x * size.width / bounds.width,
+                        y: (bounds.height - point.y) * size.height / bounds.height)
+        return (0..<4).first { style.hitBox($0, vertical: vertical).contains(p) }
     }
 
     override func updateTrackingAreas() {
@@ -200,8 +185,15 @@ final class GlassCard: NSView, NSViewToolTipOwner {
         return slot.text == nil ? "\(slot.source.name) · 点击连接" : "\(slot.source.name) · 长按对比重置时间"
     }
 
+    // Read the event location before moving the window. The live cursor may already be ahead
+    // of queued drag events, or may be stationary with indirect input devices.
+    private func screenPoint(_ event: NSEvent) -> NSPoint {
+        event.window?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
+    }
+
     override func mouseDown(with event: NSEvent) {
-        dragStart = NSEvent.mouseLocation
+        dock.finish()
+        dragStart = screenPoint(event)
         original = window?.frame.origin
         dragSlot = event.modifierFlags.contains(.command) ? index(at: convert(event.locationInWindow, from: nil)) : nil
         dragged = false
@@ -231,7 +223,7 @@ final class GlassCard: NSView, NSViewToolTipOwner {
 
     override func mouseDragged(with event: NSEvent) {
         guard let start = dragStart, let origin = original else { return }
-        let cursor = NSEvent.mouseLocation
+        let cursor = screenPoint(event)
         let dx = cursor.x - start.x, dy = cursor.y - start.y
         guard dragged || hypot(dx, dy) > (drawing.comparing ? 12 : 4) else { return }
         if drawing.comparing { stopComparison() }
@@ -242,8 +234,9 @@ final class GlassCard: NSView, NSViewToolTipOwner {
             drawing.highlight(index(at: convert(event.locationInWindow, from: nil)))
             return
         }
-        window?.setFrameOrigin(NSPoint(x: origin.x + dx, y: origin.y + dy))
-        moving?()
+        drawing.highlight(nil)
+        dock.drag(origin: NSPoint(x: origin.x + dx, y: origin.y + dy), cursor: cursor,
+                  bypass: event.modifierFlags.contains(.option))
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -258,7 +251,14 @@ final class GlassCard: NSView, NSViewToolTipOwner {
                 drawing.pulse(to)
                 NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
             }
-        } else if dragged { didMove?() }
+        } else if dragged {
+            let cursor = screenPoint(event)
+            if let start = dragStart, let origin = original {
+                dock.drag(origin: NSPoint(x: origin.x + cursor.x - start.x, y: origin.y + cursor.y - start.y),
+                          cursor: cursor, bypass: event.modifierFlags.contains(.option))
+            }
+            dock.settle()
+        }
         else if !wasComparing {
             drawing.highlight(nil)
             if let destination { drawing.pulse(destination) }
@@ -270,12 +270,14 @@ final class GlassCard: NSView, NSViewToolTipOwner {
     }
 
     override func rightMouseDown(with event: NSEvent) {
+        dock.finish()
         drawing.highlight(nil)
         openMenu?(event, nil)
     }
 }
 
 private final class RingDrawing: NSView {
+    var portrait: CGFloat = 0 { didSet { needsDisplay = true } }
     private static let blossom = Bundle.main.url(forResource: "OpenAI-Blossom", withExtension: "svg")
         .flatMap(NSImage.init(contentsOf:))
     var style = CardLayout.standard
@@ -362,12 +364,18 @@ private final class RingDrawing: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.saveGState()
-        ctx.scaleBy(x: bounds.width / style.size.width, y: bounds.height / style.size.height)
-        let rect = CGRect(origin: .zero, size: style.size)
-        let shape = CGPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerWidth: style.radius - 1.5, cornerHeight: style.radius - 1.5, transform: nil)
+        let size = style.footprint(portrait)
+        ctx.scaleBy(x: bounds.width / size.width, y: bounds.height / size.height)
+        let rect = CGRect(origin: .zero, size: size)
+        let radius = style.corner(portrait) - 1.5
+        let shape = CGPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerWidth: radius, cornerHeight: radius, transform: nil)
         ctx.saveGState()
         ctx.addPath(shape)
         ctx.clip()
+        if portrait > 0 {
+            ctx.setFillColor(NSColor.black.withAlphaComponent(0.16 * portrait).cgColor)
+            ctx.fill(rect)
+        }
         let highlight = NSColor(srgbRed: 1, green: 0.91, blue: 0.74, alpha: 1)
         let sheen = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
                                colors: [0.01, 0.015, 0.12].map { highlight.withAlphaComponent($0).cgColor } as CFArray,
@@ -386,13 +394,15 @@ private final class RingDrawing: NSView {
         ctx.drawLinearGradient(rim, start: .zero, end: CGPoint(x: 4, y: rect.height), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
         ctx.restoreGState()
 
-        for (idx, x) in style.centers.enumerated() {
+        for idx in 0..<4 {
             ctx.saveGState()
             defer { ctx.restoreGState() }
             let hover = comparing ? 1 : max(lift[idx], selected == idx ? 1 : 0)
             let wide = style == .wide
-            let center = CGPoint(x: x, y: style.ringY - 3 * hover)
-            if hover > 0.01, style != .compact, slots.indices.contains(idx) {
+            let placement = style.ring(idx, progress: portrait)
+            let x = placement.x
+            let center = CGPoint(x: x, y: placement.y - (3 - portrait) * hover)
+            if hover > 0.01, portrait == 0, style != .compact, slots.indices.contains(idx) {
                 let caption = slots[idx].caption as NSString
                 let paragraph = NSMutableParagraphStyle()
                 paragraph.alignment = .center
@@ -406,7 +416,8 @@ private final class RingDrawing: NSView {
                 caption.draw(in: CGRect(x: x - half, y: wide ? 105 : 135, width: 2 * half, height: 16), withAttributes: attrs)
             }
             if dragging == idx { ctx.setAlpha(0.38) }
-            let scale = style.ringScale * (1 + 0.065 * hover)
+            let fold = sin(.pi * portrait)
+            let scale = style.ringScale * (1 + 0.065 * hover - 0.16 * fold)
             ctx.translateBy(x: x, y: center.y)
             ctx.scaleBy(x: scale, y: scale)
             ctx.translateBy(x: -x, y: -center.y)
@@ -450,18 +461,19 @@ private final class RingDrawing: NSView {
             }
             var size: CGFloat = style == .standard ? 10 : 10.5
             var attributes: [NSAttributedString.Key: Any] = [
-                .foregroundColor: NSColor.white.withAlphaComponent(foregroundAlpha),
+                .foregroundColor: NSColor.white.withAlphaComponent(foregroundAlpha * (1 - EdgeSnap.smooth((fold - 0.2) / 0.54))),
                 .font: NSFont.systemFont(ofSize: size, weight: .medium),
                 .kern: -0.25
             ]
             let time = slot.reset == nil && fraction == 1 ? "已满" : ResetClock.compact(slot.reset)
             let value = (comparing && slot.period != nil ? time : text) as NSString
-            while value.size(withAttributes: attributes).width > (wide ? 57 : 46) && size > 7 {
+            while value.size(withAttributes: attributes).width > (portrait > 0.5 ? 54 : (wide ? 57 : 46)) && size > 7 {
                 size -= 0.5
                 attributes[.font] = NSFont.systemFont(ofSize: size, weight: .medium)
             }
             let extent = value.size(withAttributes: attributes)
-            let labelY = center.y + (wide ? 31 - 2.5 * hover : 34.5)
+            let offset: CGFloat = wide ? 31 - 2.5 * hover : 34.5
+            let labelY = center.y + offset + (27 - offset) * portrait
             value.draw(at: NSPoint(x: center.x - extent.width / 2, y: labelY - extent.height / 2), withAttributes: attributes)
             ctx.restoreGState()
         }

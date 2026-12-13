@@ -17,6 +17,7 @@ namespace QuotaRings
         static int passed, failed;
         static int Main()
         {
+            WindowsEdge.Run();
             Storage.Folder = Path.Combine(root, "app");
             SwitchDb.FileName = Path.Combine(root, "switch.db");
             if (!OperatingSystem.IsWindows())

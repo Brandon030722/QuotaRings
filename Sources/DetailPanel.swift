@@ -104,6 +104,13 @@ final class DetailPanel {
         let size = panel.frame.size
         let gap: CGFloat = 10
         let parent = host.frame
+        if parent.height > parent.width {
+            let sideX = parent.midX < area.midX ? parent.maxX + gap : parent.minX - gap - size.width
+            let x = max(area.minX + gap, min(sideX, area.maxX - size.width - gap))
+            let y = max(area.minY + gap, min(parent.maxY - anchor - size.height / 2, area.maxY - size.height - gap))
+            panel.setFrameOrigin(NSPoint(x: x.rounded(), y: y.rounded()))
+            return
+        }
         let x = min(max(parent.minX + anchor - size.width / 2, area.minX + gap), area.maxX - size.width - gap)
         let below = parent.minY - gap - size.height
         let above = parent.maxY + gap

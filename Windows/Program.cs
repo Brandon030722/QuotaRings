@@ -12,7 +12,7 @@ using Map = System.Collections.Generic.Dictionary<string, object>;
 
 [assembly: AssemblyTitle("Quota Rings")]
 [assembly: AssemblyProduct("Quota Rings")]
-[assembly: AssemblyVersion("1.6.5.1")]
+[assembly: AssemblyVersion("1.6.6.0")]
 [assembly: System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)]
 
 namespace QuotaRings
@@ -167,7 +167,7 @@ namespace QuotaRings
                 saved.Days["2026-04-" + i.ToString("00")] = new DailyUsage { Tokens = (i * 317000) % 1000000 };
             saved.ResetAt = Sources.Now + 14762;
             saved.Reset = DateTime.Now.AddSeconds(14762).ToString("MM-dd HH:mm");
-            foreach (var page in new[] { "widget", "summary", "daily", "day", "trend", "costs", "bubble" })
+            foreach (var page in new[] { "widget", "summary", "daily", "day", "trend", "costs", "bubble", "column", "column-bubble" })
             {
                 var window = widget.Preview(saved, page);
                 window.UpdateLayout();

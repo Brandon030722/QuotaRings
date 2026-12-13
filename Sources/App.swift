@@ -63,20 +63,18 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.hasShadow = false
         panel.isMovableByWindowBackground = false
         panel.animationBehavior = .none
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         applyLevel()
         let previousLayout: CardLayout = defaults.bool(forKey: "compact") ? .compact : .standard
         card.style = defaults.string(forKey: "cardLayout").flatMap(CardLayout.init(rawValue:)) ?? previousLayout
-        changeSize(max(1, defaults.double(forKey: "scale")))
-        if let location = defaults.string(forKey: "origin") {
-            var point = NSPointFromString(location)
-            let lastHeight = defaults.double(forKey: "height")
-            point.y += (lastHeight > 0 ? lastHeight : 102 * defaults.double(forKey: "scale")) - panel.frame.height
-            panel.setFrameOrigin(point)
-            constrain()
-        } else { restorePosition() }
-        card.didMove = { [weak self] in self?.constrain() }
+        card.didMove = { [weak self] in self?.savePosition() }
         card.moving = { [weak self] in self?.positionDetails() }
+        let first = defaults.object(forKey: "snapEnabled") == nil
+        card.dock.enabled = first || defaults.bool(forKey: "snapEnabled")
+        let scale = max(1, defaults.double(forKey: "scale"))
+        let lastHeight = defaults.double(forKey: "height")
+        card.dock.restore(origin: defaults.string(forKey: "origin").map { NSPointFromString($0) },
+                          previousHeight: lastHeight > 0 ? lastHeight : 102 * scale, scale: scale,
+                          saved: defaults.string(forKey: "snapEdge").flatMap(SnapEdge.init(rawValue:)), firstUse: first)
         inspector.onDismiss = { [weak self] in self?.card.selected = nil; self?.bubbles.reposition() }
         card.cycle = { [weak self] index, direction in self?.cycleWindow(index, direction) ?? false }
         card.exchange = { [weak self] from, to in
@@ -125,8 +123,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func applyLevel() {
-        let desktop = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
-        panel.level = defaults.bool(forKey: "float") ? .floating : desktop
+        EdgeDock.desktopMode(panel, floating: defaults.bool(forKey: "float"))
     }
 
     private func observeDesktopFocus() {
@@ -173,37 +170,35 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                                     excluding: ProcessInfo.processInfo.processIdentifier, onlyOwner: onlyOwner)
     }
 
-    @objc private func constrain() {
-        let point = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
-        guard let area = NSScreen.screens.first(where: { $0.frame.contains(point) })?.visibleFrame else {
-            restorePosition()
-            return
-        }
-        var origin = panel.frame.origin
-        origin.x = max(area.minX, min(origin.x, area.maxX - panel.frame.width))
-        origin.y = max(area.minY, min(origin.y, area.maxY - panel.frame.height))
-        panel.setFrameOrigin(origin)
-        defaults.set(NSStringFromPoint(origin), forKey: "origin")
+    @objc private func constrain() { card.dock.reflow() }
+
+    private func savePosition() {
+        defaults.set(NSStringFromPoint(panel.frame.origin), forKey: "origin")
         defaults.set(panel.frame.height, forKey: "height")
+        defaults.set(card.dock.zoom, forKey: "scale")
+        defaults.set(card.dock.enabled, forKey: "snapEnabled")
+        defaults.set(card.dock.edge?.rawValue, forKey: "snapEdge")
         positionDetails()
     }
 
     @objc private func restorePosition() {
-        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
-        let area = screen.visibleFrame
-        let origin = NSPoint(x: area.minX + 24, y: area.maxY - panel.frame.height - 24)
-        panel.setFrameOrigin(origin)
-        defaults.set(NSStringFromPoint(origin), forKey: "origin")
-        defaults.set(panel.frame.height, forKey: "height")
-        positionDetails()
+        if let screen = NSScreen.main ?? NSScreen.screens.first { card.dock.reset(on: screen) }
     }
 
-    private func changeSize(_ scale: CGFloat) {
-        let size = card.style.size
-        let viewSize = NSSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
-        let anchor = NSPoint(x: panel.frame.minX, y: panel.frame.maxY - viewSize.height)
-        panel.setFrame(NSRect(origin: anchor, size: viewSize), display: true)
-        defaults.set(scale, forKey: "scale")
+    @objc private func toggleSnap() {
+        card.dock.enabled.toggle()
+        if card.dock.enabled {
+            card.dock.drag(origin: panel.frame.origin, cursor: CGPoint(x: panel.frame.midX, y: panel.frame.midY), bypass: false)
+            card.dock.settle()
+        } else {
+            card.dock.reflow(detach: true, animate: true)
+        }
+    }
+
+    @objc private func pinEdge(_ item: NSMenuItem) {
+        let edge = (item.representedObject as? String).flatMap(SnapEdge.init(rawValue:))
+        if edge != nil { card.dock.enabled = true }
+        card.dock.pin(edge)
     }
 
     private func details(_ source: Source) -> [String] {
@@ -270,7 +265,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func anchor(_ index: Int) -> CGFloat {
-        card.style.centers[index] * card.bounds.width / card.style.size.width
+        card.ringAnchor(index)
     }
 
     private func positionDetails() {
@@ -418,6 +413,13 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(menu, "任务完成气泡").submenu = bubbles.menu()
         let display = branch(menu, "桌面显示")
         add(display, "保持置顶", #selector(toggleLevel), checked: defaults.bool(forKey: "float"))
+        add(display, "靠近屏幕边缘自动吸附", #selector(toggleSnap), checked: card.dock.enabled)
+        let edges = branch(display, "贴边位置")
+        for (edge, name) in zip(SnapEdge.allCases, ["左侧 · 竖排", "右侧 · 竖排", "顶部 · 横排", "底部 · 横排"]) {
+            add(edges, name, #selector(pinEdge(_:)), object: edge.rawValue, checked: card.dock.edge == edge)
+        }
+        add(edges, "自由放置 · 横排", #selector(pinEdge(_:)), checked: card.dock.edge == nil)
+        display.addItem(.separator())
         for layout in CardLayout.allCases {
             add(display, layout.title, #selector(selectLayout(_:)), object: layout.rawValue, checked: card.style == layout)
         }
@@ -553,16 +555,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func resize(_ item: NSMenuItem) {
         guard let size = item.representedObject as? Int else { return }
-        changeSize(Double(size) / 100)
-        constrain()
+        card.dock.reflow(scale: Double(size) / 100)
         render()
     }
     @objc private func selectLayout(_ item: NSMenuItem) {
         guard let key = item.representedObject as? String, let layout = CardLayout(rawValue: key) else { return }
         card.style = layout
         defaults.set(key, forKey: "cardLayout")
-        changeSize(defaults.double(forKey: "scale"))
-        constrain()
+        card.dock.reflow(scale: defaults.double(forKey: "scale"))
         render()
     }
     @objc private func toggleLevel() {

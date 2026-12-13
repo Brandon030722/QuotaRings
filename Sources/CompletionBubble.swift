@@ -6,9 +6,35 @@ struct BubblePlacement {
     let rect: NSRect
     let pointer: CGFloat?
     let above: Bool
+    let side: SnapEdge?
 
     init(host: NSRect, anchor: CGFloat?, screen: NSRect, avoiding inspector: NSRect?, width: CGFloat) {
         let bounds = screen.insetBy(dx: 6, dy: 6)
+        if host.height > host.width {
+            let left = host.midX < bounds.midX
+            let target = host.maxY - (anchor ?? host.height / 2)
+            var frame = CGRect(x: left ? host.maxX + 3 : host.minX - width - 10,
+                               y: min(max(bounds.minY, target - 32), bounds.maxY - 64).rounded(),
+                               width: width + 7, height: 64)
+            var offset = false
+            if let inspector, frame.intersects(inspector) {
+                let x = left ? inspector.maxX + 4 : inspector.minX - frame.width - 4
+                if x >= bounds.minX && x + frame.width <= bounds.maxX { frame.origin.x = x }
+                else {
+                    let y = inspector.maxY + 4 + frame.height <= bounds.maxY
+                        ? inspector.maxY + 4 : inspector.minY - frame.height - 4
+                    frame.origin.y = min(max(bounds.minY, y), bounds.maxY - frame.height)
+                    offset = true
+                }
+            }
+            frame.origin.x = max(bounds.minX, min(frame.minX, bounds.maxX - frame.width))
+            rect = frame
+            pointer = offset ? nil : anchor.map { _ in max(24, min(40, frame.maxY - target)) }
+            above = true
+            side = left ? .left : .right
+            return
+        }
+        side = nil
         let center = host.minX + (anchor ?? host.width / 2)
         let height: CGFloat = 62
         let x = min(max(bounds.minX, center - width / 2), bounds.maxX - width).rounded()
@@ -32,15 +58,18 @@ struct BubblePlacement {
 struct BubbleShape: Shape {
     let pointer: CGFloat?
     let above: Bool
+    var side: SnapEdge? = nil
 
     func path(in rect: CGRect) -> Path {
         // Trace the tip as part of the outside edge. Closing a second shape would
         // stroke both its base and the body underneath it.
         let left: CGFloat = 0.5, top: CGFloat = 0.5
-        let right = rect.width - 0.5, bottom = rect.height - 7.5
+        let right = (side == nil ? rect.width : rect.height) - 0.5
+        let bottom = (side == nil ? rect.height : rect.width) - 7.5
         let radius: CGFloat = 17
         func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: rect.minX + x, y: above ? rect.minY + y : rect.maxY - y)
+            if let side { return CGPoint(x: side == .left ? rect.maxX - y : rect.minX + y, y: rect.minY + x) }
+            return CGPoint(x: rect.minX + x, y: above ? rect.minY + y : rect.maxY - y)
         }
         var path = Path()
         path.move(to: point(left + radius, top))
@@ -68,7 +97,7 @@ private struct BubbleView: View {
     let placement: BubblePlacement
 
     var body: some View {
-        let shape = BubbleShape(pointer: placement.pointer, above: placement.above)
+        let shape = BubbleShape(pointer: placement.pointer, above: placement.above, side: placement.side)
         HStack(spacing: 10) {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 23, weight: .medium))
                 .symbolRenderingMode(.palette).foregroundStyle(Color(white: 0.11), Color(red: 0.42, green: 0.94, blue: 0.63))
@@ -78,8 +107,10 @@ private struct BubbleView: View {
                 Text(caption).font(.system(size: 11)).foregroundStyle(.white.opacity(0.72)).lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: 0)
-        }.padding(.horizontal, 13).frame(width: placement.rect.width, height: 55)
-            .padding(placement.above ? .bottom : .top, 7)
+        }.padding(.horizontal, 13).frame(width: placement.rect.width - (placement.side == nil ? 0 : 7),
+                                         height: placement.side == nil ? 55 : 64)
+            .padding(placement.side == .left ? .leading : (placement.side == .right ? .trailing :
+                       (placement.above ? .bottom : .top)), 7)
             .background(.ultraThinMaterial, in: shape)
             .background(Color(white: 0.055).opacity(0.95), in: shape)
             .overlay(shape.stroke(.white.opacity(0.22), lineWidth: 0.75))

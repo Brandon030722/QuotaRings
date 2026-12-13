@@ -103,8 +103,18 @@ namespace QuotaRings
                     : frosted ? Color.FromArgb(151, 102, 104, 106) : Color.FromArgb(239, 105, 107, 109));
                 Round(panel, radius);
             };
-            panel.SizeChanged += delegate { if (panel.IsLoaded) Round(panel, radius); };
-            panel.DpiChanged += delegate { panel.Dispatcher.BeginInvoke(new Action(() => Round(panel, radius))); };
+            double currentRadius = radius;
+            panel.SizeChanged += delegate {
+                if (!detail) {
+                    double ratio = Math.Min(panel.Width,panel.Height) / Math.Max(panel.Width,panel.Height);
+                    double t = Math.Max(0,(ratio-.5)*2);
+                    currentRadius = radius + t*Math.Min(panel.Width,panel.Height)*.16;
+                    foreach (var child in layer.Children)
+                        if (child is Border border) border.CornerRadius = new CornerRadius(currentRadius);
+                }
+                if (panel.IsLoaded) Round(panel,currentRadius);
+            };
+            panel.DpiChanged += delegate { panel.Dispatcher.BeginInvoke(new Action(() => Round(panel,currentRadius))); };
         }
 
         public static Grid Dial(double size, double stroke, double proportion, bool detail = false)
