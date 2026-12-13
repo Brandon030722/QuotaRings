@@ -10,16 +10,17 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Map = System.Collections.Generic.Dictionary<string, object>;
 
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly: AssemblyTitle("Quota Rings")]
 [assembly: AssemblyProduct("Quota Rings")]
-[assembly: AssemblyVersion("1.6.6.0")]
+[assembly: AssemblyVersion("1.6.8.0")]
 [assembly: System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)]
 
 namespace QuotaRings
 {
     static class Program
     {
-        static readonly string Target = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        internal static readonly string Target = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Programs", "QuotaRings", "QuotaRings.exe");
         static readonly string Shortcut = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Quota Rings.lnk");
 
@@ -31,6 +32,7 @@ namespace QuotaRings
             try
             {
                 if (test) return Verify(args[1]);
+                if (args.Length == 3 && args[0] == "--apply-update") return UpdateInstaller.Apply(args[1],args[2]);
                 using (var mutex = new Mutex(false, @"Local\QuotaRings.Widget"))
                 {
                     bool acquired;
@@ -47,7 +49,14 @@ namespace QuotaRings
                         Process.Start(Target);
                         return 0;
                     }
-                    try { return new Application().Run(new Widget(false)); }
+                    try {
+                        var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+                        bool updated = args.Length == 2 && args[0] == "--updated";
+                        var widget = new Widget(false, updated);
+                        app.MainWindow = widget;
+                        if (updated) widget.ContentRendered += delegate { UpdateInstaller.Confirm(args[1]); };
+                        return app.Run(widget);
+                    }
                     finally { mutex.ReleaseMutex(); }
                 }
             }
@@ -160,6 +169,7 @@ namespace QuotaRings
             ValidateStartup();
             ValidateBubbleOutline();
             var app = new Application();
+            ValidateUpdateRollback();
             ValidateBubbleHeading();
             var widget = new Widget(true);
             widget.Show();
@@ -167,9 +177,9 @@ namespace QuotaRings
                 saved.Days["2026-04-" + i.ToString("00")] = new DailyUsage { Tokens = (i * 317000) % 1000000 };
             saved.ResetAt = Sources.Now + 14762;
             saved.Reset = DateTime.Now.AddSeconds(14762).ToString("MM-dd HH:mm");
-            foreach (var page in new[] { "widget", "summary", "daily", "day", "trend", "costs", "bubble", "column", "column-bubble" })
+            foreach (var page in new[] { "widget", "summary", "daily", "day", "trend", "costs", "bubble", "column", "column-bubble", "update" })
             {
-                var window = widget.Preview(saved, page);
+                var window = page == "update" ? new UpdatePanel().Preview() : widget.Preview(saved, page);
                 window.UpdateLayout();
                 var bitmap = new RenderTargetBitmap((int)window.Width, (int)window.Height, 96, 96, PixelFormats.Pbgra32);
                 bitmap.Render(window);
@@ -177,11 +187,26 @@ namespace QuotaRings
                 encoder.Frames.Add(BitmapFrame.Create(bitmap));
                 var fileName = page == "widget" ? output : Path.Combine(Path.GetDirectoryName(output), "Windows-" + page + ".png");
                 using (var file = File.Create(fileName)) encoder.Save(file);
+                if (page == "update") window.Close();
             }
             widget.Close();
             app.Shutdown();
             Directory.Delete(Storage.Folder, true);
             return 0;
+        }
+
+        static void ValidateUpdateRollback()
+        {
+            string path = Path.Combine(Storage.Folder, "update-fixture.bin");
+            File.WriteAllBytes(path, new byte[]{ 10 });
+            try {
+                UpdateInstaller.Replace(path, new byte[]{ 20 }, () => { throw new IOException("Fixture"); });
+                throw new Exception("Missing failed launch");
+            } catch (IOException) { }
+            if (File.ReadAllBytes(path).Single() != 10) throw new Exception("Failed rollback");
+            UpdateInstaller.Replace(path, new byte[]{ 30 }, () => true);
+            if (File.ReadAllBytes(path).Single() != 30 || Directory.GetFiles(Storage.Folder, "*.previous").Length != 0)
+                throw new Exception("Update did not commit");
         }
 
         static void ValidateBubbleHeading()

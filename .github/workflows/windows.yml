@@ -62,6 +62,11 @@ jobs:
             if (!$widget) { throw "Desktop window did not open" }
             if (!$widget.CloseMainWindow() -or !$widget.WaitForExit(15000)) { throw "Desktop window did not close" }
           }
+      - name: Exercise the full signed Windows update with simulated releases
+        shell: pwsh
+        env:
+          QR_RUNNER_TYPE: ${{ runner.environment }}
+        run: ./Tests/windows-upgrade.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -70,6 +75,7 @@ jobs:
           path: |
             .build/QuotaRings-Windows.exe
             .build/Windows-demo.png
+            .build/Windows-update.png
             .build/Windows-summary.png
             .build/Windows-daily.png
             .build/Windows-day.png

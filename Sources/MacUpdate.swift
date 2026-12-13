@@ -44,6 +44,7 @@ struct MacUpdate {
         let draft: Bool
         let prerelease: Bool
         let assets: [Asset]
+        let body: String?
     }
 
     private struct Asset: Decodable {
@@ -53,6 +54,7 @@ struct MacUpdate {
     }
 
     let version: String
+    let notes: String
     private let size: Int
     private let digest: String
 
@@ -84,7 +86,13 @@ struct MacUpdate {
               release.assets.contains(where: { $0.name == filename + ".sig" && $0.size == 64 }) else {
             throw UpdateFailure.incomplete
         }
-        return MacUpdate(version: version, size: archive.size, digest: digest)
+        let lines = (release.body ?? "").components(separatedBy: .newlines).map {
+            $0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "**", with: "")
+        }.filter { !$0.isEmpty && !"#|[<!".contains($0.first!) && !$0.contains("://") }
+        let summary = lines.prefix(4).joined(separator: "\n")
+        let notes = summary.isEmpty ? "本次更新包含功能改进和问题修复。" :
+            String(summary.prefix(400)) + (summary.count > 400 ? "…" : "")
+        return MacUpdate(version: version, notes: notes, size: archive.size, digest: digest)
     }
 
     static func latest(after current: String) async throws -> MacUpdate? {
@@ -161,5 +169,26 @@ struct MacUpdate {
             try? files.removeItem(at: folder)
             throw error
         }
+    }
+}
+
+
+struct UpdateReminders {
+    static let interval: TimeInterval = 6 * 60 * 60
+    let defaults: UserDefaults
+
+    func skip(_ version: String) { defaults.set(version, forKey: "update.skip") }
+
+    func later(_ version: String, now: Date = Date()) {
+        defaults.set(version, forKey: "update.later")
+        defaults.set(now.addingTimeInterval(Self.interval), forKey: "update.until")
+    }
+
+    func shouldPrompt(_ version: String, manual: Bool, now: Date = Date()) -> Bool {
+        if manual { return true }
+        if defaults.string(forKey: "update.skip") == version { return false }
+        guard defaults.string(forKey: "update.later") == version,
+              let until = defaults.object(forKey: "update.until") as? Date else { return true }
+        return until <= now
     }
 }

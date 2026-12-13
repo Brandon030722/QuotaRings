@@ -41,9 +41,12 @@ namespace QuotaRings
         long proxyStamp;
         string proxyModel, proxyId;
 
-        public Widget(bool demo)
+        readonly UpdatePanel updates;
+
+        public Widget(bool demo, bool updated = false)
         {
             this.demo = demo;
+            if (!demo) updates = new UpdatePanel();
             prices = demo ? new RateBook() : RateBook.Load();
             Title = "Quota Rings";
             options = demo ? new Appearance() : Storage.Load("appearance", new Appearance());
@@ -81,10 +84,10 @@ namespace QuotaRings
             Loaded += delegate {
                 inspector.Owner = this;
                 SetupDock();
-                if (!demo) { Tick(); timer.Start(); }
+                if (!demo) { Tick(); timer.Start(); updates.Start(updated); }
             };
             LocationChanged += delegate { Reposition(); };
-            Closed += delegate { timer.Stop(); hold.Stop(); bubbleTimer.Stop(); };
+            Closed += delegate { updates?.Stop(); timer.Stop(); hold.Stop(); bubbleTimer.Stop(); };
             inspector.Closing += (sender, e) => {
                 if (!IsVisible || !inspector.IsVisible) return;
                 e.Cancel = true;
@@ -389,6 +392,7 @@ namespace QuotaRings
             add("加宽四环", () => { FinishAnimation(); options.Compact = !options.Compact; MoveTo(docked,false); }, !options.Compact);
             menu.Items.Add(StartupMenuItem());
             menu.Items.Add(new Separator());
+            add("检查更新…", () => updates?.Check(true), false);
             add("退出 Quota Rings", Close, false);
             popup = true;
             menu.Closed += delegate { popup = false; };

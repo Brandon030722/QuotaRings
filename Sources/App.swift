@@ -111,7 +111,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             alert("手机同步服务未能更新", info: (error as? SyncError)?.rawValue ?? "请检查 Quota Rings 的后台权限，然后重新打开应用。").runModal()
         }
         phoneSetup.showOnce(defaults: defaults)
-        if CommandLine.arguments.contains("--updated") { updates.show(updated: true) }
+        updates.start(updated: CommandLine.arguments.contains("--updated"))
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(refresh),
                                                           name: NSWorkspace.didWakeNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(constrain),

@@ -16,7 +16,7 @@ enum UpdateChecks {
             ]
             if signed { assets.append(["name": "QuotaRings-macOS.zip.sig", "size": 64]) }
             return try JSONSerialization.data(withJSONObject: [
-                "tag_name": tag, "draft": draft, "prerelease": preview, "assets": assets
+                "body": "### 更新\n\n[下载](https://example.invalid)\n\n**新功能**\n- 升级后继续使用原配置。", "tag_name": tag, "draft": draft, "prerelease": preview, "assets": assets
             ])
         }
 
@@ -41,6 +41,24 @@ enum UpdateChecks {
         try expect(.incomplete) { _ = try MacUpdate.parse(release("v1.6.0", signed: false), current: "1.5.0") }
         let update = try MacUpdate.parse(release("v1.10.0"), current: "1.9.9")!
         precondition(update.version == "1.10.0")
+        precondition(update.notes == "新功能\n- 升级后继续使用原配置。")
+        let name = UUID().uuidString
+        let prefs = UserDefaults(suiteName: name)!
+        defer { prefs.removePersistentDomain(forName: name) }
+        let reminders = UpdateReminders(defaults: prefs)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let v = update.version
+        precondition(reminders.shouldPrompt(v, manual: false, now: now))
+        reminders.later(v, now: now)
+        let reopened = UpdateReminders(defaults: UserDefaults(suiteName: name)!)
+        precondition(!reopened.shouldPrompt(v, manual: false, now: now.addingTimeInterval(21599)))
+        precondition(reopened.shouldPrompt(v, manual: true, now: now))
+        precondition(reopened.shouldPrompt(v, manual: false, now: now.addingTimeInterval(21600)))
+        reopened.skip(v)
+        precondition(!reminders.shouldPrompt(v, manual: false, now: now.addingTimeInterval(86400)))
+        precondition(reminders.shouldPrompt("1.10.1", manual: false, now: now))
+        precondition(reminders.shouldPrompt(v, manual: true, now: now))
+        print("PASS · six-hour reminders, persistent skip, manual override and new version")
         try update.verify(data, signature: signature, publicKey: publicKey)
         var changed = data
         changed[0] ^= 1
