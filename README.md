@@ -34,6 +34,9 @@
   <a href="https://github.com/Brandon030722/QuotaRings/releases/latest/download/SHA256SUMS.txt">下载校验清单</a>
 </p>
 
+> [!IMPORTANT]
+> **Mac 首次安装**时可能看到 **“Install Quota Rings” Not Opened**。当前安装器未经 Apple 公证。请先点「完成」（Done），再按[校验与打开步骤](#mac-首次安装提示)确认安装包来源。
+
 | macOS | Windows |
 | :---: | :---: |
 | ![Mac 四环](docs/demo-rings.png) | ![Windows 四环](docs/windows-rings.png) |
@@ -88,13 +91,32 @@ Mac 用户可以右键四环选择「检查更新…」。Windows 用户先右�
 | Android 9+ | 打开 [签名 APK](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Android.apk)，在应用内扫码连接 Mac | [应用与桌面小组件](Android/README.md) |
 | iPhone · Scriptable | 在 Mac 点「连接手机… → iPhone → 隔空投送」，或下载 [独立脚本](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRingsGo.js)。存入 Scriptable 后用手机相机扫码。升级时覆盖同名脚本即可保留配对 | [中号主屏幕小组件](iOS/README.md) |
 
+Mac 和 Windows 都按当前用户安装。首次打开时，系统可能要求确认发布者。
+
+### Mac 首次安装提示
+
+如果 macOS 提示 Apple 无法验证 **Install Quota Rings** 是否包含恶意软件，请先点 **完成（Done）**。当前安装器使用本地临时签名，未经 Apple 公证。这条提示表示系统无法完成验证，单凭提示无法判断文件是否安全。
+
+1. **核对来源。** 请从[项目官网](https://quota.youshu-archive.com/#downloads)或 [GitHub Releases](https://github.com/Brandon030722/QuotaRings/releases) 下载安装包。在 GitHub 上找到同一版本的 `SHA256SUMS.txt`。
+2. **校验原始 ZIP。** 打开「终端」运行以下命令，将输出的 SHA-256 与清单中 `QuotaRings-macOS.zip` 那一行逐字比对。如果文件名或下载位置不同，请换成实际路径。
+
+   ```sh
+   shasum -a 256 "$HOME/Downloads/QuotaRings-macOS.zip"
+   ```
+
+3. **仅在信任来源且校验值完全一致时继续。** 打开 **系统设置（System Settings）→ 隐私与安全性（Privacy & Security）**，向下滚动到「安全性」。找到 **Install Quota Rings**，点 **仍要打开（Open Anyway）** 并按提示确认。部分系统需先点「打开」（Open）。该选项通常在尝试打开后约一小时内可用。
+
+如果校验值不符，或系统明确提示「将损坏你的电脑」「已损坏」或检测到恶意软件，**请停止安装**。无需关闭系统安全保护。
+
+[Apple 安全提示说明](https://support.apple.com/zh-cn/102445) · [Apple「仍要打开」操作指引](https://support.apple.com/zh-cn/guide/mac-help/mh40617/mac)
+
+### 首次启动
+
 **只在 Mac 上使用**，首次出现「连接手机」时点左上角红色关闭键、按 Esc 或点「暂时跳过」。桌面四环会继续运行，下一次启动直接进入桌面。手机同步默认关闭。
 
 在右键菜单取消勾选「开机自启动」即可关闭登录项。Mac 也能从菜单栏圆环切换。如果系统要求批准，请在「系统设置 → 通用 → 登录项与扩展」中允许打开。桌面自启动与已配对的手机后台同步可以分别开关。
 
 **连接额度来源**，先在对应的桌面客户端登录。打开 Codex 或 Antigravity 使用一次，等待本机上报读数。要接入 Claude Code、API 余额或自定义网关，右键圆环选择来源。点击有读数的环打开详情，长按查看重置倒计时。
-
-Mac 和 Windows 都按当前用户安装。首次打开时，系统可能要求确认发布者。请核对 Release 附带的 `SHA256SUMS.txt`。如 macOS 提示无法验证开发者，可在确认来源后使用「系统设置 → 隐私与安全性 → 仍要打开」。[Apple 首次打开说明](https://support.apple.com/zh-cn/102445)
 
 ## Mac 检查更新
 
