@@ -28,7 +28,7 @@
 
 <p align="center">
   <a href="https://quota.youshu-archive.com/">官方网站与直接下载</a>　·　
-  <a href="https://github.com/Brandon030722/QuotaRings/releases/tag/v1.6.6">1.6.6 更新说明</a>　·　
+  <a href="https://github.com/Brandon030722/QuotaRings/releases/tag/v1.6.7">1.6.7 更新说明</a>　·　
   <a href="Android/README.md">Android 图文教程</a>　·　
   <a href="iOS/README.md">iPhone 图文教程</a>　·　
   <a href="https://github.com/Brandon030722/QuotaRings/releases/latest/download/SHA256SUMS.txt">下载校验清单</a>
@@ -47,7 +47,15 @@
 
 在电脑上点开网关的某一天，查看每个模型消耗的 Token 和调用次数。历史记录保存在本机。两种手机小组件都能从 Mac 接收加密的四环读数，支持不同账号和跨网络查看。
 
-## 1.6.6 更新
+## 1.6.7 更新
+
+**在 Mac 上，四环会给桌面小组件留出位置。** 拖向日历或电池组件时，四环会在边上停住。沿着边缘继续拖，就能滑到旁边的空位。原生组件后来挪过来，四环也会主动让位。
+
+- 默认开启。右键四环 →「桌面显示」→「自动避让桌面小组件」可以单独关闭。按住 Option 只跳过屏幕吸附。
+- 只在本机判断可识别的桌面窗口边界，无需录屏。系统未提供独立边界或桌面空间不足时，仍可能重叠。
+- 本次更新 Mac 版。Windows 1.6.6.0 保持原有层级，Android 1.6.3 与 iPhone 1.6.2 沿用原文件。已有手机连接不需要重新配对。
+
+### Mac 和 Windows 贴边操作
 
 **把四环拖到桌面边缘。** 玻璃会向边缘拉伸，松手后轻轻回弹。贴在左右时四环收成一列，顶部、底部保持横排，往屏幕中央拉开就能恢复。竖排时详情和完成提醒会向屏幕内侧展开。
 

@@ -12,9 +12,10 @@ struct Link: Codable {
 
     var address: URL { URL(string: "https://ntfy.sh/qrg_" + channel)! }
     var joinAddress: URL { URL(string: "https://ntfy.sh/qrg_join_" + channel)! }
-    var pairing: String {
+    var pairing: String { pairing(script: "QuotaRingsGo") }
+    func pairing(script: String) -> String {
         let key = secret.map { String(format: "%02x", $0) }.joined()
-        return "scriptable:///run/QuotaRingsGo?link=" + channel + "." + key
+        return "scriptable:///run/\(script)?link=" + channel + "." + key
     }
 }
 
@@ -104,6 +105,10 @@ struct Delivery: Codable {
 }
 
 enum SyncError: String, Error {
+    case profile = "本机的自定义同步配置不完整，已暂停发送。请检查配置和文件权限。"
+    case unauthorized = "中转服务拒绝请求，请检查签名和系统时间。"
+    case conflict = "已有更新的读数，请检查系统时间。"
+    case timeout = "连接中转服务超时，请稍后重试。"
     case noReading = "请先打开 Mac 版 Quota Rings，等到圆环有读数。"
     case limited = "中转服务暂时限流，请稍后再试。"
     case busy = "正在同步，请稍后再试。"
@@ -111,7 +116,7 @@ enum SyncError: String, Error {
     case local = "无法启动同步，请检查本机文件和后台项目权限。"
 }
 
-private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+final class RelayNoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest,
@@ -154,7 +159,7 @@ enum Transport {
     private static func perform(_ request: URLRequest) async throws -> ([String: Any]?, HTTPURLResponse) {
         let settings = URLSessionConfiguration.ephemeral
         settings.httpShouldSetCookies = false
-        let session = URLSession(configuration: settings, delegate: NoRedirect(), delegateQueue: nil)
+        let session = URLSession(configuration: settings, delegate: RelayNoRedirect(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         do {
             let (data, response) = try await session.data(for: request)

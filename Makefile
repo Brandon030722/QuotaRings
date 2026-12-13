@@ -2,7 +2,7 @@ APP := .build/QuotaRings.app
 .DEFAULT_GOAL := build
 CORE := Sources/Quota.swift Sources/QuotaHistory.swift Sources/HistoryStore.swift Sources/ModelCosts.swift Sources/Conversations.swift Sources/Gateway.swift Sources/LocalActivity.swift Sources/Remote.swift Sources/ClaudeBridge.swift Sources/MacUpdate.swift
 SWIFT := xcrun swiftc -target $(shell uname -m)-apple-macos14.0
-RELAY := iOS/Remote/Transport.swift iOS/Remote/Session.swift
+RELAY := iOS/Remote/Transport.swift iOS/Remote/SignedRelay.swift iOS/Remote/Session.swift
 DESKTOP := $(wildcard Sources/*.swift) $(RELAY) iOS/Remote/Setup.swift
 PHONE := .build/QuotaRingsGo.js iOS/Sync-iPhone.command iOS/Snapshot.js
 
@@ -12,7 +12,7 @@ PHONE := .build/QuotaRingsGo.js iOS/Sync-iPhone.command iOS/Snapshot.js
 DEMO := .build/QuotaRingsTest.app/Contents
 desktop-demo: $(DEMO)/MacOS/QuotaRingsTest
 
-$(DEMO)/MacOS/QuotaRingsTest: $(CORE) Sources/CompletionBubble.swift Sources/SpendView.swift Sources/DetailPanel.swift Sources/TrendView.swift Sources/GlassCard.swift Sources/EdgeDock.swift Sources/EdgeSnap.swift Tests/DesktopDemo.swift OpenAI-Blossom.svg ModelRates.tsv Makefile
+$(DEMO)/MacOS/QuotaRingsTest: $(CORE) Sources/CompletionBubble.swift Sources/SpendView.swift Sources/DetailPanel.swift Sources/TrendView.swift Sources/GlassCard.swift Sources/EdgeDock.swift Sources/EdgeSnap.swift Sources/WidgetAvoidance.swift Tests/DesktopDemo.swift OpenAI-Blossom.svg ModelRates.tsv Makefile
 	mkdir -p $(DEMO)/MacOS $(DEMO)/Resources
 	cp OpenAI-Blossom.svg ModelRates.tsv $(DEMO)/Resources/
 	printf '%s\n' '{ CFBundleExecutable = QuotaRingsTest; CFBundleIdentifier = "local.quota-rings.test"; CFBundleName = QuotaRingsTest; CFBundlePackageType = APPL; }' > $(DEMO)/Info.plist
@@ -56,7 +56,7 @@ $(APP)/Contents/MacOS/QuotaRings: $(DESKTOP) $(PHONE) .build/QuotaSender Info.pl
 	$(SWIFT) -parse-as-library -O $(DESKTOP) -o $@
 	codesign --force --sign - $(APP)
 
-.build/checks: $(CORE) Sources/EdgeSnap.swift Sources/DesktopFocus.swift Sources/CompletionBubble.swift Sources/SpendView.swift Sources/DetailPanel.swift Sources/TrendView.swift Tests/Checks.swift Tests/DesktopChecks.swift Tests/UpdateChecks.swift Makefile ModelRates.tsv
+.build/checks: $(CORE) Sources/EdgeSnap.swift Sources/WidgetAvoidance.swift Sources/DesktopFocus.swift Sources/CompletionBubble.swift Sources/SpendView.swift Sources/DetailPanel.swift Sources/TrendView.swift Tests/Checks.swift Tests/DesktopChecks.swift Tests/UpdateChecks.swift Makefile ModelRates.tsv
 	mkdir -p .build
 	cp ModelRates.tsv .build/
 	$(SWIFT) -parse-as-library $(filter %.swift,$^) -o $@
@@ -65,7 +65,12 @@ $(APP)/Contents/MacOS/QuotaRings: $(DESKTOP) $(PHONE) .build/QuotaSender Info.pl
 	mkdir -p .build
 	$(SWIFT) -parse-as-library iOS/Remote/Transport.swift Tests/RelayFixture.swift -o $@
 
-check: .build/checks .build/relay-fixture .build/QuotaRingsGo.js
+.build/profile-checks: iOS/Remote/Transport.swift iOS/Remote/SignedRelay.swift Tests/RelayProfile.swift Makefile
+	mkdir -p .build
+	$(SWIFT) -parse-as-library $(filter %.swift,$^) -o $@
+
+check: .build/checks .build/relay-fixture .build/QuotaRingsGo.js .build/profile-checks
+	.build/profile-checks
 	.build/checks
 	node Tests/widget.mjs
 	node Tests/relay.mjs

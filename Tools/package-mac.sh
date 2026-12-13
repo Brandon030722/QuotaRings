@@ -16,7 +16,7 @@ plutil -replace CFBundleIdentifier -string local.quota-rings.installer "$content
 plutil -replace CFBundleExecutable -string Installer "$contents/Info.plist"
 plutil -replace CFBundleName -string "Install Quota Rings" "$contents/Info.plist"
 plutil -replace CFBundleDisplayName -string "Install Quota Rings" "$contents/Info.plist"
-relay=(iOS/Remote/Transport.swift iOS/Remote/Session.swift)
+relay=(iOS/Remote/Transport.swift iOS/Remote/SignedRelay.swift iOS/Remote/Session.swift)
 for arch in arm64 x86_64; do
     flags=(-parse-as-library -O -target "$arch-apple-macos14.0" -file-prefix-map "$PWD=.")
     xcrun swiftc "${flags[@]}" Sources/*.swift "${relay[@]}" iOS/Remote/Setup.swift -o "$stage/QuotaRings-$arch"

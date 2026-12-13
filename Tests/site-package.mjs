@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
-const tag = "v1.6.6"
+const tag = "v1.6.7"
 const source = resolve(".build", tag)
 const tool = resolve("Tools/build-site.mjs")
 const root = mkdtempSync(join(tmpdir(), "quota-site-test-"))
@@ -57,7 +57,8 @@ try {
     assert.equal(asset.browser_download_url, `https://quota.youshu-archive.com/downloads/${tag}/${asset.name}`)
   }
   assert.equal(latest.assets.find(a => a.name.endsWith(".sig")).size, 64)
-  // Android v1.6.3 and iPhone v1.6.2 stay byte-identical across this desktop update.
+  // Only the Mac package changes in this release.
+  assert.equal(sha256(read(release, "QuotaRings-Windows.exe")), "71c6eed5df350c3f327be8c224dee26b625ab7c13a36716b68254474133094db")
   assert.equal(sha256(read(release, "QuotaRings-Android.apk")), "9506591bc38d330c7cf774cfa8b268ba36e5b176c03718c84a6c14672760574e")
   assert.equal(sha256(read(release, "QuotaRings-iOS.zip")), "b673e8c4242512368aac672cec4e3b38a99a3faf859960cda1d02822e1d889ae")
   assert.equal(sha256(read(release, "QuotaRingsGo.js")), "07c93a2002310fca638b95c4b62b81e62cd2425614d4f1b37b28d48741718e01")

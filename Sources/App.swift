@@ -70,6 +70,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         card.moving = { [weak self] in self?.positionDetails() }
         let first = defaults.object(forKey: "snapEnabled") == nil
         card.dock.enabled = first || defaults.bool(forKey: "snapEnabled")
+        card.dock.avoidWidgets = defaults.object(forKey: "avoidWidgets") as? Bool ?? true
         let scale = max(1, defaults.double(forKey: "scale"))
         let lastHeight = defaults.double(forKey: "height")
         card.dock.restore(origin: defaults.string(forKey: "origin").map { NSPointFromString($0) },
@@ -107,7 +108,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         do {
             try SyncSession.migrateRelay()
         } catch {
-            alert("手机同步间隔未能更新", info: "请在系统设置中检查 Quota Rings 的后台权限，然后重新打开应用。").runModal()
+            alert("手机同步服务未能更新", info: (error as? SyncError)?.rawValue ?? "请检查 Quota Rings 的后台权限，然后重新打开应用。").runModal()
         }
         phoneSetup.showOnce(defaults: defaults)
         if CommandLine.arguments.contains("--updated") { updates.show(updated: true) }
@@ -168,6 +169,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                                        kCGNullWindowID) as? [[String: Any]] else { return }
         card.desktopDimmed = DesktopFocus.hasWindow(windows, on: CGDisplayBounds(display),
                                                     excluding: ProcessInfo.processInfo.processIdentifier, onlyOwner: onlyOwner)
+        card.dock.updateWidgets(windows)
     }
 
     @objc private func constrain() { card.dock.reflow() }
@@ -183,6 +185,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func restorePosition() {
         if let screen = NSScreen.main ?? NSScreen.screens.first { card.dock.reset(on: screen) }
+    }
+
+    @objc private func toggleAvoidance() {
+        card.dock.avoidWidgets.toggle()
+        defaults.set(card.dock.avoidWidgets, forKey: "avoidWidgets")
+        if card.dock.avoidWidgets { updateDesktopFocus() }
     }
 
     @objc private func toggleSnap() {
@@ -414,6 +422,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let display = branch(menu, "桌面显示")
         add(display, "保持置顶", #selector(toggleLevel), checked: defaults.bool(forKey: "float"))
         add(display, "靠近屏幕边缘自动吸附", #selector(toggleSnap), checked: card.dock.enabled)
+        add(display, "自动避让桌面小组件", #selector(toggleAvoidance), checked: card.dock.avoidWidgets)
         let edges = branch(display, "贴边位置")
         for (edge, name) in zip(SnapEdge.allCases, ["左侧 · 竖排", "右侧 · 竖排", "顶部 · 横排", "底部 · 横排"]) {
             add(edges, name, #selector(pinEdge(_:)), object: edge.rawValue, checked: card.dock.edge == edge)

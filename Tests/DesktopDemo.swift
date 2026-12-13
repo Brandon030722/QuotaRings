@@ -89,9 +89,87 @@ import AppKit
         bubbles.preview = { TurnDone(.codex,"gpt-5.4","示例 · 整理今日用量",Date(),UUID().uuidString) }
         window.orderFrontRegardless()
         if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--edge-check" {
+            card.dock.avoidWidgets = false // Existing edge fixtures run independently of the user's layout.
             Task { await self.checkEdges(output:URL(fileURLWithPath:CommandLine.arguments[2])) }
+        } else if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--widget-check" {
+            Task { await self.checkWidgets(output:URL(fileURLWithPath:CommandLine.arguments[2])) }
         } else { NSApp.activate(ignoringOtherApps:true) }
     }
+    // Send local mouse events to the actual view. Never synthesize system input or
+    // capture another window. Only the synthetic ring panel is saved for inspection.
+    func checkWidgets(output: URL) async {
+        let dock = card.dock
+        guard let field = WidgetAvoidance.read(), !field.frames.isEmpty else {
+            print("SKIP · no visible widget cells")
+            quit()
+            return
+        }
+        func event(_ type: NSEvent.EventType, at point: CGPoint, option: Bool) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: window.convertPoint(fromScreen: point),
+                modifierFlags: option ? [.option] : [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        }
+        var hits = 0, samples = 0
+        let position = card.moving
+        card.moving = { [weak self] in
+            guard let self else { return }
+            if self.card.dock.avoidWidgets {
+                precondition(!field.blocked(self.window.frame), "Contact during motion")
+                samples += 1
+            }
+            position?()
+        }
+        for (i, widget) in field.frames.enumerated() {
+            let center = CGPoint(x:widget.midX, y:widget.midY)
+            guard let screen = EdgeDock.screen(at: center) else { continue }
+            let area = screen.visibleFrame
+            let size = card.style.size
+            let start = EdgeSnap.place(center: CGPoint(x: widget.midX, y: area.midY),
+                                       size: size, in: area, edge: nil)
+            guard !field.blocked(start) else { continue }
+            dock.restore(origin: start.origin, previousHeight: size.height, scale: 1, saved: nil, firstUse: false)
+            let from = CGPoint(x: window.frame.midX, y: window.frame.midY)
+            let option = i % 2 == 0
+            card.mouseDown(with: event(.leftMouseDown, at: from, option: option))
+            for step in 1...12 {
+                let t = CGFloat(step) / 12
+                let pt = CGPoint(x:from.x + t*(center.x-from.x), y:from.y + t*(center.y-from.y))
+                card.mouseDragged(with: event(.leftMouseDragged, at: pt, option: option))
+                precondition(!field.blocked(window.frame))
+            }
+            let atContact = window.frame
+            precondition(field.frames.contains { !$0.insetBy(dx:-9,dy:-9).intersection(atContact).isEmpty })
+            card.mouseUp(with: event(.leftMouseUp, at: center, option: option))
+            try? await Task.sleep(for: .milliseconds(510))
+            precondition(!field.blocked(window.frame) && area.contains(window.frame))
+            hits += 1
+            let bitmap = card.bitmapImageRepForCachingDisplay(in: card.bounds)!
+            card.cacheDisplay(in: card.bounds, to: bitmap)
+            try! bitmap.representation(using: .png, properties: [:])!.write(to: output.appendingPathComponent("contact-\(i).png"))
+            // Deliberately place our test card over a widget with avoidance off.
+            let occupied = EdgeSnap.place(center: center, size: size, in: area, edge: nil)
+            dock.avoidWidgets = false
+            dock.restore(origin: occupied.origin, previousHeight: size.height, scale: 1, saved: nil, firstUse: false)
+            precondition(field.blocked(window.frame))
+            dock.avoidWidgets = true
+            let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements], kCGNullWindowID) as! [[String:Any]]
+            dock.updateWidgets(rows)
+            precondition(!field.blocked(window.frame))
+            let corrected = window.frame
+            dock.updateWidgets(rows)
+            precondition(window.frame == corrected)
+            for edge in SnapEdge.allCases {
+                dock.restore(origin: occupied.origin, previousHeight: size.height, scale: 1, saved: edge, firstUse: false)
+                precondition(!field.blocked(window.frame))
+                dock.reflow(scale: 1.25)
+                precondition(!field.blocked(window.frame))
+            }
+            print("PASS · cell \(i), Option \(option), drag, lift, auto reflow, all edges, resize")
+        }
+        print("PASS · \(hits)/\(field.frames.count) native widget cells, \(samples) motion samples")
+        quit()
+    }
+
     // Exercise the real non-activating panel on each connected screen with synthetic readings only.
     func checkEdges(output: URL) async {
         func wait(_ ms: Int) async { try? await Task.sleep(for:.milliseconds(ms)) }

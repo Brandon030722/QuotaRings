@@ -66,7 +66,10 @@ private final class Setup: ObservableObject {
     @Published var failed = false
     private var poll: Task<Void, Never>?
     private var share: NSSharingService?
-    private var script: URL { Bundle.main.url(forResource: "QuotaRingsGo", withExtension: "js")! }
+    var relay: SignedRelay? { try? SyncSession.relayProfile.get() }
+    var profileError: Bool { if case .failure = SyncSession.relayProfile { return true }; return false }
+    var scriptName: String { relay?.scriptName ?? "QuotaRingsGo" }
+    private var script: URL { relay?.script ?? Bundle.main.url(forResource: "QuotaRingsGo", withExtension: "js")! }
 
     func airDrop() {
         share = NSSharingService(named: .sendViaAirDrop)
@@ -104,6 +107,7 @@ private final class Setup: ObservableObject {
 
     func updateStatus() {
         guard !busy && link == nil else { return }
+        guard !profileError else { report(SyncError.profile); return }
         connected = FileManager.default.fileExists(atPath: SyncSession.pairingFile.path)
         guard connected else { return }
         guard (try? SyncSession.link()) != nil, FileManager.default.fileExists(atPath: SyncSession.agent.path) else {
@@ -122,22 +126,37 @@ private final class Setup: ObservableObject {
 
     func pair() {
         cancel()
+        guard !profileError else { report(SyncError.profile); return }
         if connected {
-            do { link = try SyncSession.link().pairing }
+            do { link = try SyncSession.link().pairing(script: scriptName) }
             catch { report(error) }
             return
         }
         let pair = Link()
         let challenge = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
-        link = pair.pairing + "." + challenge
-        status = "等待手机确认 · 二维码 5 分钟内有效"
         poll = Task {
+            if let relay {
+                busy = true
+                status = "正在建立临时配对…"
+                do { try await relay.prepare(pair) }
+                catch {
+                    busy = false
+                    if !Task.isCancelled { report(error) }
+                    return
+                }
+                busy = false
+                guard !Task.isCancelled else { return }
+            }
+            link = pair.pairing(script: scriptName) + "." + challenge
+            status = "等待手机确认 · 二维码 5 分钟内有效"
             let expiration = Date().addingTimeInterval(300)
             var failures = 0
             while Date() < expiration {
                 if Task.isCancelled { return }
                 do {
-                    let joined = try await Transport.joined(pair, challenge: challenge)
+                    let joined: Bool
+                    if let relay { joined = try await relay.joined(pair, challenge: challenge) }
+                    else { joined = try await Transport.joined(pair, challenge: challenge) }
                     if Task.isCancelled { return }
                     if joined && Date() < expiration {
                         // Finish a confirmed connection even if the user closes the guide.
@@ -187,9 +206,18 @@ private final class Setup: ObservableObject {
     func stop() {
         cancel()
         do {
+            let previous = try? SyncSession.link()
             try SyncSession.stop()
             connected = false
             status = "已停止，重新连接将使用新的配对码"
+            if let relay, let previous {
+                busy = true
+                Task {
+                    defer { busy = false }
+                    do { try await relay.clear(previous) }
+                    catch { failed = true; status = "已停止，无法确认中转端已清除密文" }
+                }
+            }
         } catch { report(error) }
     }
 }
@@ -226,12 +254,18 @@ private struct SetupView: View {
 
     private var instructions: some View {
         VStack(alignment: .leading, spacing: 15) {
-            Picker("手机系统", selection: $android) {
-                Text("iPhone").tag(false)
-                Text("Android").tag(true)
-            }.labelsHidden().pickerStyle(.segmented)
-                .onChange(of: android) { showingDownload = false }
-            if android {
+            if setup.profileError {
+                Text(SyncError.profile.rawValue)
+            } else if setup.relay != nil {
+                Text("iPhone · 已配置中转").font(.callout.bold()).foregroundStyle(green)
+            } else {
+                Picker("手机系统", selection: $android) {
+                    Text("iPhone").tag(false)
+                    Text("Android").tag(true)
+                }.labelsHidden().pickerStyle(.segmented)
+                    .onChange(of: android) { showingDownload = false }
+            }
+            if !setup.profileError && setup.relay == nil && android {
                 instruction("arrow.down.app", "安装 Android 版", "用手机相机扫下载码，打开 APK 完成安装。")
                 HStack(spacing: 14) {
                     Button(showingDownload ? "收起下载码" : "显示下载码") { showingDownload.toggle() }
@@ -240,14 +274,14 @@ private struct SetupView: View {
                 }.padding(.leading, 33)
                 instruction("qrcode.viewfinder", "在应用里扫配对码", "打开 Quota Rings，点「扫描配对码」，扫码后确认连接。")
                 instruction("rectangle.stack", "添加到桌面", "在手机点「添加到桌面」，或长按桌面选择 Quota Rings 小组件。")
-            } else {
+            } else if !setup.profileError {
                 instruction("square.and.arrow.up", "把脚本发到 iPhone", "先安装并打开 Scriptable，再把收到的脚本存入「iCloud 云盘 → Scriptable」。")
                 HStack(spacing: 14) {
                     Button("隔空投送", action: setup.airDrop)
                     Button("显示脚本", action: setup.showFile).buttonStyle(.link)
                 }.padding(.leading, 33)
-                instruction("qrcode.viewfinder", "用 iPhone 相机扫码", "确认脚本列表里有 QuotaRingsGo，再扫码打开 Scriptable，点「连接」。")
-                instruction("rectangle.stack", "添加主屏幕小组件", "添加中号 Scriptable，编辑小组件并选择 QuotaRingsGo。")
+                instruction("qrcode.viewfinder", "用 iPhone 相机扫码", "确认脚本列表里有 \(setup.scriptName)，已配对的手机无需再次扫码。")
+                instruction("rectangle.stack", "添加主屏幕小组件", "添加中号 Scriptable，编辑小组件并选择 \(setup.scriptName)。")
             }
         }.frame(width: 265, height: 288, alignment: .topLeading)
     }
@@ -318,14 +352,16 @@ private struct SetupView: View {
                 Text(setup.status.isEmpty ? "手机确认后才会开启同步" : setup.status)
                     .font(.system(size: 13, weight: .medium))
                 Spacer()
-                Button("手机教程") {
-                    let folder = android ? "Android" : "iOS"
-                    NSWorkspace.shared.open(URL(string: "https://github.com/Brandon030722/QuotaRings/blob/main/\(folder)/README.md")!)
-                }.buttonStyle(.link)
+                if setup.relay == nil && !setup.profileError {
+                    Button("手机教程") {
+                        let folder = android ? "Android" : "iOS"
+                        NSWorkspace.shared.open(URL(string: "https://github.com/Brandon030722/QuotaRings/blob/main/\(folder)/README.md")!)
+                    }.buttonStyle(.link)
+                }
                 Button(setup.connected || setup.busy ? "完成" : "暂时跳过", action: close)
                     .keyboardShortcut(.cancelAction)
             }
-            Text("Mac 每 5 分钟检查，变化时加密发送，余量不足时降频。ntfy.sh 可见网络地址、时间和随机频道名。手机后台刷新由系统安排。")
+            Text(setup.profileError ? "当前暂停同步" : setup.relay != nil ? "Mac 每 5 分钟向已配置的中转发送加密读数。手机后台刷新由系统安排。" : "Mac 每 5 分钟检查，变化时加密发送，余量不足时降频。ntfy.sh 可见网络地址、时间和随机频道名。手机后台刷新由系统安排。")
                 .foregroundStyle(.secondary).font(.system(size: 12)).lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
         }

@@ -216,6 +216,19 @@ const slots = all('.demo [data-ring]').map(source => {
   return slot
 })
 zone.append(glass)
+const calendar = zone.querySelector('.calendar-cell')
+const today = new Date()
+calendar.querySelector('span').textContent = today.toLocaleDateString('zh-CN',{weekday:'short'})
+calendar.querySelector('strong').textContent = today.getDate()
+function besideCalendar(x, y, width, along) {
+  const left = zone.clientWidth - calendar.offsetWidth - 22 - width
+  const below = calendar.offsetHeight + 22
+  if (x > left && y < below) {
+    if (along === 'right' || (along !== 'top' && below-y < x-left)) y = below
+    else x = left
+  }
+  return {x,y}
+}
 let docked = 'left', drag = null
 const side = key => key === 'left' || key === 'right'
 const limit = (value, low, high) => Math.max(low, Math.min(high,value))
@@ -238,12 +251,14 @@ function arrange(key, point, animate = true) {
   const w = zone.clientWidth, h = zone.clientHeight
   if (!w || !h) return
   const vertical = side(key)
-  const scale = Math.min(1, w/432, (h-24)/404)
+  const scale = vertical ? Math.min(1, w/432, (h-calendar.offsetHeight-34)/404)
+                         : Math.min(1, (w-calendar.offsetWidth-34)/344, (h-24)/404)
   const width = (vertical ? 100 : 344)*scale, height = (vertical ? 404 : 164)*scale
   const clampX = limit((point?.x ?? w/2)-width/2, 12, w-width-12)
   const clampY = limit((point?.y ?? h/2)-height/2, 12, h-height-12)
-  const x = key === 'left' ? 12 : key === 'right' ? w-width-12 : clampX
-  const y = key === 'top' ? 12 : key === 'bottom' ? h-height-12 : clampY
+  let x = key === 'left' ? 12 : key === 'right' ? w-width-12 : clampX
+  let y = key === 'top' ? 12 : key === 'bottom' ? h-height-12 : clampY
+  ;({x,y} = besideCalendar(x,y,width,key))
   glass.classList.toggle('dragging', !animate)
   glass.classList.toggle('turning', animate && side(docked) !== vertical)
   Object.assign(glass.style, {width:width+'px',height:height+'px',left:x+'px',top:y+'px',
@@ -281,6 +296,7 @@ glass.addEventListener('pointermove',e=>{
   const pull = (12-d)*Math.pow(Math.max(0,1-d/46),2)
   if (side(key)) x += key === 'left' ? pull : -pull
   else y += key === 'top' ? pull : -pull
+  ;({x,y} = besideCalendar(x,y,glass.offsetWidth,drag.key))
   Object.assign(glass.style,{left:x+'px',top:y+'px'})
   drag.point = {x:x+glass.offsetWidth/2,y:y+glass.offsetHeight/2}
   contact(key,d+pull,side(key) ? drag.point.y : drag.point.x,false)

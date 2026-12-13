@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 import SQLite3
 
 enum DesktopChecks {
@@ -12,7 +13,68 @@ enum DesktopChecks {
         hub()
         geometry()
         edges()
+        widgets()
         print("PASS · desktop cost precedence and rate overrides, schema upgrade, JSONL, Hub, privacy and bubble placement")
+    }
+
+    private static func widgets() {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let other = CGRect(x: -1200, y: -1100, width: 1200, height: 2000)
+        let layer = Int(CGWindowLevelForKey(.desktopIconWindow)) + 2
+        func row(_ rect: CGRect, _ pid: pid_t = 42, level: Int? = nil, alpha: Double = 1, visible: Bool = true) -> [String: Any] {
+            [kCGWindowBounds as String: rect.dictionaryRepresentation, kCGWindowOwnerPID as String: pid,
+             kCGWindowLayer as String: level ?? layer, kCGWindowAlpha as String: alpha, kCGWindowIsOnscreen as String: visible]
+        }
+        let cell = CGRect(x: 8, y: 161, width: 360, height: 180)
+        let rows = [row(cell), row(cell.offsetBy(dx: -540, dy: 900)), row(cell, 7), row(cell, level: 21),
+                    row(cell, alpha: 0), row(cell, visible: false), row(screen), row(.zero), [:]]
+        let live = WidgetAvoidance.extract(rows, hosts: [42], primaryTop: 900, screens: [screen, other])
+        precondition(live.frames == [cell.offsetBy(dx: 0, dy: 398), cell.offsetBy(dx: -540, dy: -502)])
+        let column = CGRect(x: 10, y: 260, width: 100, height: 404)
+        let corrected = live.nearest(column, in: screen, pinned: .left)!
+        precondition(corrected.maxY == 551 && corrected.minX == 10 && !live.blocked(corrected))
+        precondition(live.nearest(corrected, in: screen) == corrected)
+        precondition(WidgetAvoidance().nearest(column, in: screen) == column)
+        precondition(WidgetAvoidance([screen]).nearest(column, in: screen) == nil)
+        let barrier = CGRect(x: 400, y: 350, width: 180, height: 180)
+        let field = WidgetAvoidance([barrier])
+        let box = CGRect(x: 50, y: 368, width: 100, height: 80)
+        let stop = field.slide(from: box, toward: box.offsetBy(dx: 950, dy: 0))
+        precondition(stop.maxX == 392 && stop.midY == box.midY)
+        precondition(field.slide(from: stop, toward: box) == box)
+        let glide = field.slide(from: box, toward: box.offsetBy(dx: 950, dy: 65))
+        precondition(glide.maxX == 392 && glide.minY == 433)
+        precondition(field.slide(from: box.offsetBy(dx: 950, dy: 0), toward: box).minX == 588)
+        let above = box.offsetBy(dx: 370, dy: 270), below = above.offsetBy(dx: 0, dy: -570)
+        precondition(field.slide(from: above, toward: below).minY == 538)
+        precondition(field.slide(from: below, toward: above).maxY == 342)
+        let aligned = field.aligned(CGRect(x: 403, y: 538, width: 164, height: 164), in: screen)
+        precondition(aligned.minX == 408 && !field.blocked(aligned))
+        let wall = WidgetAvoidance([CGRect(x: 0, y: 0, width: 150, height: 900)])
+        precondition(wall.nearest(column, in: screen, pinned: .left) == nil)
+        precondition(wall.nearest(column, in: screen)?.minX == 158)
+        // Compare the placement solver to exhaustive search in a small crowded grid.
+        let grid = CGRect(x: -15, y: -40, width: 76, height: 67)
+        let crowded = WidgetAvoidance([CGRect(x: 0, y: -18, width: 12, height: 19),
+                                       CGRect(x: 22, y: -31, width: 12, height: 20),
+                                       CGRect(x: 30, y: 16, width: 12, height: 10)])
+        var vacant: [CGRect] = []
+        for x in -15...48 {
+            for y in -40...15 {
+                let spot = CGRect(x: x, y: y, width: 13, height: 12)
+                if !crowded.blocked(spot) { vacant.append(spot) }
+            }
+        }
+        for x in stride(from: -15, through: 48, by: 3) {
+            for y in stride(from: -40, through: 15, by: 3) {
+                let target = CGRect(x: x, y: y, width: 13, height: 12)
+                let actual = crowded.nearest(target, in: grid)!
+                func cost(_ r: CGRect) -> CGFloat { hypot(r.minX - target.minX, r.minY - target.minY) }
+                precondition(!crowded.blocked(actual) && cost(actual) == vacant.map(cost).min()!)
+                for start in vacant.prefix(10) { precondition(!crowded.blocked(crowded.slide(from: start, toward: target))) }
+            }
+        }
+        print("PASS · native widget filtering, cross-display conversion, swept contact, edge lanes and nearest vacancy")
     }
 
     private static func edges() {

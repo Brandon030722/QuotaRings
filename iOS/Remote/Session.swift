@@ -11,6 +11,13 @@ enum SyncSession {
     static let agent = library.appendingPathComponent("LaunchAgents/\(label).plist")
     static let domain = "gui/\(getuid())"
 
+    static let relayProfile = Result { try SignedRelay.load(root: folder.deletingLastPathComponent()) }
+
+    private static func publish(_ data: Snapshot, _ pair: Link) async throws -> Delivery {
+        if let relay = try relayProfile.get() { return try await relay.send(data, to: pair) }
+        return try await Transport.send(data, to: pair)
+    }
+
     static func link() throws -> Link {
         let pair = try JSONDecoder().decode(Link.self, from: Data(contentsOf: pairingFile))
         guard pair.secret.count == 32, pair.channel.count == 32, pair.channel.allSatisfy(\.isHexDigit)
@@ -58,10 +65,10 @@ enum SyncSession {
         }
         let pair = try link()
         let data = try read(from: folder)
-        if automatic, let previous = try? JSONDecoder().decode(Delivery.self, from: Data(contentsOf: lastUpdate)),
+        if automatic, try relayProfile.get() == nil, let previous = try? JSONDecoder().decode(Delivery.self, from: Data(contentsOf: lastUpdate)),
            !previous.shouldSend(try data.fingerprint(), at: Date()) { return }
         guard try link().channel == pair.channel else { return }
-        let delivery = try await Transport.send(data, to: pair)
+        let delivery = try await publish(data, pair)
         if (try? link().channel) == pair.channel { try recordSuccess(delivery) }
     }
 
@@ -97,7 +104,9 @@ enum SyncSession {
               plist["Label"] as? String == label,
               plist["ProgramArguments"] as? [String] == [folder.appendingPathComponent("QuotaSender").path],
               plist["Disabled"] as? Bool != true,
-              plist["StartInterval"] as? Int == 600 else { return }
+              let interval = plist["StartInterval"] as? Int else { return }
+        let relay = try relayProfile.get()
+        guard interval == 600 || (relay != nil && interval == Delivery.interval) else { return }
         let service = domain + "/" + label
         guard (try? run("/bin/launchctl", ["print", service])) != nil else { return }
         _ = try link()
@@ -106,6 +115,7 @@ enum SyncSession {
         let sender = folder.appendingPathComponent("QuotaSender")
         let previousSender = try Data(contentsOf: sender)
         let newSender = try Data(contentsOf: Bundle.main.resourceURL!.appendingPathComponent("QuotaSender"))
+        if interval == Delivery.interval && previousSender == newSender { return }
         func replaceSender(_ data: Data) throws {
             try data.write(to: sender, options: .atomic)
             try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: sender.path)
@@ -128,7 +138,7 @@ enum SyncSession {
         let reading = try read(from: Bundle.main.resourceURL!)
         let plist = try agentDefinition()
         try prepare()
-        let delivery = try await Transport.send(reading, to: pair)
+        let delivery = try await publish(reading, pair)
         do {
             try JSONEncoder().encode(pair).write(to: pairingFile, options: .atomic)
             try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: pairingFile.path)
@@ -138,6 +148,7 @@ enum SyncSession {
         } catch {
             try? fm.removeItem(at: pairingFile)
             try? fm.removeItem(at: agent)
+            if let relay = try? relayProfile.get() { try? await relay.clear(pair) }
             throw SyncError.local
         }
     }

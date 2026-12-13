@@ -101,6 +101,9 @@ h2{font-size:clamp(42px,4.45vw,64px);line-height:1.15;letter-spacing:-.05em;font
 .docking{position:relative;background-image:linear-gradient(165deg,#09182810 25%,#061b3590),url("/assets/alpenglow.webp")}
 .docking:not([hidden])~.example{display:none}
 .dock-zone{position:absolute;inset:0 0 64px;user-select:none;-webkit-user-select:none}
+.calendar-cell{position:absolute;right:12px;top:12px;width:clamp(55px,22cqw,112px);aspect-ratio:1;border-radius:22%;display:grid;place-content:center;justify-items:center;gap:2px;background:linear-gradient(145deg,#fffffffa,#f8f4f1da);color:#22232a;box-shadow:0 4px 18px #241f3821,inset 0 1px 1px #fff;backdrop-filter:blur(20px);pointer-events:none}
+.calendar-cell span{color:#cf342d;font-size:clamp(10px,3.25cqw,16px);font-weight:600}
+.calendar-cell strong{font-size:clamp(23px,9cqw,46px);font-weight:450;line-height:1;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
 .dock-zone .glass{position:absolute;display:block;aspect-ratio:auto;padding:0;cursor:grab;touch-action:none;transition:width .35s ease,height .35s ease,left .43s cubic-bezier(.23,.88,.34,1.12),top .43s cubic-bezier(.23,.88,.34,1.12),border-radius .35s ease}
 .dock-zone .glass.dragging{cursor:grabbing;transition:none}
 .dock-slot{position:absolute;transform:translate(-50%,-50%);display:grid;justify-items:center;gap:.5em;line-height:1.1;font-weight:560;pointer-events:none;transition:top .35s ease,left .35s ease}
