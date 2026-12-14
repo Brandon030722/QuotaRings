@@ -15,10 +15,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - name: Compile WPF desktop and installer
         run: ./Windows/build.ps1
       - name: Test model costs and completed turns in an isolated profile
         run: python Tests/windows-business.py
+      - name: Check Windows and HarmonyOS encrypted exchange, caching and disconnect
+        run: node Tests/cross-sync.mjs
       - name: Check Scriptable widget with offline fixtures
         run: node Tests/widget.mjs
       - name: Verify model attribution, persistence, encryption and rendering
@@ -84,4 +89,6 @@ jobs:
             .build/Windows-bubble.png
             .build/Windows-column.png
             .build/Windows-column-bubble.png
+            .build/Windows-phone.png
+            .build/Windows-profile.png
           if-no-files-found: error

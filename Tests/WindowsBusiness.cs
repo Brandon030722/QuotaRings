@@ -30,7 +30,7 @@ namespace QuotaRings
             }
             Antigravity.ShowNames = false;
             foreach (var a in new Action[] { CodexCases, ClaudeCases, Reports, HubCases, PriceCases, TitleCases, BillingCorrections,
-                                             LargeLogCases, SwitchCases, CustomGateway })
+                                             LargeLogCases, SwitchCases, CustomGateway, PhoneSyncCases })
             {
                 try
                 {
@@ -413,6 +413,94 @@ namespace QuotaRings
             var usage = new SpendPeriod(data, new RateBook(), 1, now);
             Check(!day.Local && day.Calls.Count == 1 && usage.Partial && usage.Title == "部分 · 实扣 $0.3300",
                   "网关滚动明细出现后只保留同一天更可靠的来源，不重复计费并标注缺失");
+        }
+        static byte[] HexBytes(string hex)
+        {
+            var bytes = new byte[hex.Length / 2];
+            for (int i = 0; i < bytes.Length; i++) bytes[i] = Convert.ToByte(hex.Substring(i * 2, 2), 16);
+            return bytes;
+        }
+        static void PhoneSyncCases()
+        {
+            // 1. RFC 8439 Section 2.8.2 官方 AEAD 向量验证与防篡改
+            byte[] key = HexBytes("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f");
+            byte[] nonce = HexBytes("070000004041424344454647");
+            byte[] aad = HexBytes("50515253c0c1c2c3c4c5c6c7");
+            byte[] plain = System.Text.Encoding.ASCII.GetBytes(
+                "Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.");
+            byte[] expectedCipher = HexBytes(
+                "d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e8ca9671282fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc3ff4def08e4b7a9de576d26586cec64b6116");
+            byte[] expectedTag = HexBytes("1ae10b594f09e26a7e902ecbd0600691");
+            byte[] output = ChaCha20Poly1305.Encrypt(key, nonce, plain, aad);
+            Check(output.Take(expectedCipher.Length).SequenceEqual(expectedCipher) &&
+                      output.Skip(expectedCipher.Length).SequenceEqual(expectedTag),
+                  "RFC 8439 ChaCha20-Poly1305 加密与认证标签匹配");
+            Check(ChaCha20Poly1305.Decrypt(key, nonce, output, aad).SequenceEqual(plain),
+                  "RFC 8439 ChaCha20-Poly1305 解密还原");
+            byte[] tampered = (byte[])output.Clone();
+            tampered[10] ^= 1;
+            bool rejected = false;
+            try { ChaCha20Poly1305.Decrypt(key, nonce, tampered, aad); }
+            catch (System.Security.Cryptography.CryptographicException) { rejected = true; }
+            Check(rejected, "密文篡改 1 bit 即被认证标签拒绝");
+
+            // 2. Snapshot 构造、openRouter 驼峰转换、空字段省略与隐私隔离
+            long nowSec = Sources.Now;
+            var slots = new[]
+            {
+                Profile.Builtin("codex"),
+                new Profile { Server = "https://openrouter.ai", Name = "OpenRouter" },
+                new Profile { Server = "https://api.deepseek.com", Name = "DeepSeek" },
+                null
+            };
+            var values = new[]
+            {
+                new Archive { Unit = "%", Value = 84, Updated = nowSec - 20, ResetAt = nowSec + 3600 },
+                new Archive { Unit = "$", Value = 12.34, Updated = nowSec - 10 },
+                new Archive { Unit = "¥", Value = 56.78, Updated = nowSec - 5 },
+                new Archive()
+            };
+            var snapshot = SyncSnapshot.FromDesktop(slots, values, new[] { 0, 1, 2, 3 });
+            string plainJson = snapshot.ToJson(nowSec);
+            Check(plainJson.Contains("\"openRouter\"") && !plainJson.Contains("\"openrouter\""),
+                  "OpenRouter 图标名规范化为协议驼峰 openRouter");
+            Check(!plainJson.Contains("null") && !plainJson.Contains("sk-"),
+                  "快照 JSON 省略 null 字段且不含敏感内容");
+
+            var link = new RelayLink();
+            string qrg = snapshot.Encrypt(link, nowSec);
+            string envelope = Json(new { @event = "message", topic = "qrg_" + link.Channel, message = qrg });
+            var parsed = SyncSnapshot.DecryptEnvelope(envelope, link, nowSec);
+            Check(parsed.Rings[0].Icon == "codex" && Math.Abs(parsed.Rings[0].Level.Value - 0.84) < 1e-6 &&
+                      parsed.Rings[1].Icon == "openRouter" && parsed.Rings[1].Unit == "USD" &&
+                      parsed.Rings[2].Icon == "deepseek" && parsed.Rings[2].Unit == "CNY" &&
+                      !parsed.Rings[3].Level.HasValue,
+                  "Windows 快照端到端加解密往返一致");
+
+            // 3. 速率控制与降频策略
+            var plentiful = SyncBudget.Parse("\"requests\";r=59;t=1, \"messages\";r=240;t=36000", nowSec);
+            var delivery = new DeliveryRecord
+            {
+                Fingerprint = snapshot.Fingerprint(),
+                Sent = nowSec - 300,
+                BudgetRemaining = plentiful.Remaining,
+                BudgetReset = plentiful.Reset
+            };
+            Check(!delivery.ShouldSend(snapshot.Fingerprint(), nowSec), "指纹未变在 5 分钟时不重复推送");
+            Check(delivery.ShouldSend("changed-fingerprint", nowSec), "预算充足且指纹变更在 5 分钟时立即推送");
+            var tight = SyncBudget.Parse("\"requests\";r=59;t=1, \"messages\";r=40;t=36000", nowSec);
+            delivery.BudgetRemaining = tight.Remaining;
+            delivery.BudgetReset = tight.Reset;
+            Check(!delivery.ShouldSend("changed-fingerprint", nowSec), "预算紧张时按剩余配额自动拉长间隔降频");
+            delivery.BudgetRemaining = 5;
+            Check(!delivery.ShouldSend("changed-fingerprint", nowSec), "仅剩 5 条保底预算时停止自动推送");
+
+            // 4. QR 码生成（涵盖长配对 URI Version >= 7）
+            string uri = link.PairingUriWithChallenge(Guid.NewGuid().ToString("N"));
+            var qr = QrCode.EncodeText(uri);
+            Check(qr.Version >= 7 && qr.GetModule(0, 0) && !qr.GetModule(1, 1) && qr.GetModule(3, 3) &&
+                      qr.GetModule(8, qr.Size - 8),
+                  "长配对二维码定位符、暗模块与版本信息有效");
         }
     }
 }

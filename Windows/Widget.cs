@@ -2,10 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
@@ -26,6 +30,8 @@ namespace QuotaRings
         readonly Canvas card = new Canvas { Background = Brushes.Transparent };
         readonly Window inspector = new Window { Width = 366, Height = 320, ShowInTaskbar = false, Title = "Quota Rings · 详情" };
         readonly Grid sheet = new Grid { Margin = new Thickness(19, 16, 19, 13) };
+        readonly GlassSurface cardGlass;
+        readonly GlassSurface inspectorGlass;
         readonly Profile[] slots;
         readonly Archive[] values = new Archive[4];
         readonly string[] notices = new string[4];
@@ -37,11 +43,17 @@ namespace QuotaRings
         readonly Appearance options;
         readonly int[] order = { 0, 1, 2, 3 };
         int selected = -1, pressed = -1, hovering = -1;
-        bool comparing, pinned, moving, popup, checkingSwitch;
-        long proxyStamp;
+        bool comparing, pinned, moving, popup, checkingSwitch, syncingPhone;
+        long proxyStamp, nextPhoneCheck;
         string proxyModel, proxyId;
+        PhoneSetupWindow phoneWindow;
+        System.Windows.Forms.NotifyIcon tray;
+        System.Drawing.Icon trayIcon;
 
         readonly UpdatePanel updates;
+
+        [DllImport("user32.dll")]
+        static extern bool SetForegroundWindow(IntPtr handle);
 
         public Widget(bool demo, bool updated = false)
         {
@@ -67,8 +79,8 @@ namespace QuotaRings
                 Left = options.Left.Value;
                 Top = options.TopEdge.Value;
             }
-            Attach(this, card, false);
-            Attach(inspector, sheet, true);
+            cardGlass = Attach(this, card, false);
+            inspectorGlass = Attach(inspector, sheet, true, 20);
             var defaults = new[] { Profile.Builtin("codex"), Profile.Builtin("gemini"),
                 Profile.Builtin("partner"), !demo && ClaudeStatus.Connected() ? Profile.Builtin("claude") : null };
             slots = demo ? defaults : Storage.Load("slots", defaults);
@@ -84,10 +96,25 @@ namespace QuotaRings
             Loaded += delegate {
                 inspector.Owner = this;
                 SetupDock();
-                if (!demo) { Tick(); timer.Start(); updates.Start(updated); }
+                cardGlass?.UpdateBackdrop(true);
+                if (!demo) { InitTray(); Tick(); timer.Start(); updates.Start(updated); }
             };
             LocationChanged += delegate { Reposition(); };
-            Closed += delegate { updates?.Stop(); timer.Stop(); hold.Stop(); bubbleTimer.Stop(); };
+            Closed += delegate {
+                updates?.Stop();
+                timer.Stop();
+                hold.Stop();
+                bubbleTimer.Stop();
+                phoneWindow?.Close();
+                if (tray != null)
+                {
+                    tray.Visible = false;
+                    tray.Dispose();
+                    tray = null;
+                }
+                trayIcon?.Dispose();
+                trayIcon = null;
+            };
             inspector.Closing += (sender, e) => {
                 if (!IsVisible || !inspector.IsVisible) return;
                 e.Cancel = true;
@@ -273,16 +300,21 @@ namespace QuotaRings
                 dial.Children.Add(icon);
                 Place(hit, dial, (width - diameter) / 2, center - diameter / 2);
                 string text = a.Updated == 0 ? "" : showTime ? Clock(a, true) : a.Display();
-                var number = Label(text, wide ? 16.5 : 10.5, White(240), true);
+                var number = Label(text, wide ? 16.5 : 10.5, White(244), true);
+                number.Effect = TextShadow();
                 var box = new Viewbox { Width = width - 2, Height = wide ? 21 : 15, Child = number,
                     StretchDirection = StretchDirection.DownOnly };
                 box.Opacity = 1 - EdgeSnap.Smooth((foldAmount-.2)/.54);
                 Place(hit, box, 1, center + EdgeSnap.Mix(wide ? 35 : 27,wide ? 30 : 19.5,portrait));
-                if (stale) { dial.Opacity = .53; number.Opacity = .53; }
-                var caption = Label(p == null ? "添加来源" :
+                if (stale) { dial.Opacity = .58; number.Opacity = .62; }
+                string shortName = p == null ? "添加来源" :
                     p.Icon() == "codex" ? "Codex" : p.Icon() == "gemini" ? "Gemini" :
-                    p.Icon() == "partner" ? "Claude/GPT" : p.Icon() == "claude" ? "Claude" : p.Name,
-                    10.5, White(225));
+                    p.Icon() == "partner" ? "Claude/GPT" : p.Icon() == "claude" ? "Claude" : p.Name;
+                string periodTag = p != null && a.Updated > 0 && !string.IsNullOrEmpty(a.Label)
+                    ? " · " + (a.Label == "5 小时" ? "5h" : a.Label)
+                    : "";
+                var caption = Label(shortName + periodTag, 10.5, White(228));
+                caption.Effect = TextShadow();
                 caption.TextAlignment = TextAlignment.Center; caption.Width = width;
                 if (wide && portrait == 0) Place(hit, caption, 0, 100);
                 Action<bool, int> animate = (over, milliseconds) => {
@@ -299,7 +331,78 @@ namespace QuotaRings
                 hit.MouseLeave += delegate { if (hovering == i) hovering = -1; animate(comparing || selected == i, 130); };
                 Place(card, hit, EdgeSnap.Mix(Center(column),Width/2,portrait) - width / 2, rowTop);
             }
+            if (!demo) UpdateTrayTooltip();
             if (includeDetails) DrawDetails();
+        }
+
+        void InitTray()
+        {
+            if (tray != null) return;
+            try { trayIcon = System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location); }
+            catch (Exception) { }
+            tray = new System.Windows.Forms.NotifyIcon
+            {
+                Icon = trayIcon ?? System.Drawing.SystemIcons.Application,
+                Text = "Quota Rings",
+                Visible = true
+            };
+            tray.MouseUp += (s, e) =>
+            {
+                if (e.Button == System.Windows.Forms.MouseButtons.Left)
+                {
+                    Dispatcher.BeginInvoke(new Action(RevealWidget));
+                }
+                else if (e.Button == System.Windows.Forms.MouseButtons.Right)
+                {
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        var handle = new WindowInteropHelper(this).Handle;
+                        if (handle != IntPtr.Zero) SetForegroundWindow(handle);
+                        MenuFor(null);
+                    }));
+                }
+            };
+            UpdateTrayTooltip();
+        }
+
+        void UpdateTrayTooltip()
+        {
+            if (tray == null) return;
+            var parts = new List<string>();
+            for (int n = 0; n < 4; n++)
+            {
+                int i = order[n];
+                if (slots[i] != null && values[i].Updated > 0) parts.Add(values[i].Display());
+            }
+            string summary = parts.Count > 0 ? "Quota Rings · " + string.Join(" / ", parts) : "Quota Rings";
+            if (summary.Length > 63) summary = summary.Substring(0, 62) + "…";
+            tray.Text = summary;
+        }
+
+        void RevealWidget()
+        {
+            if (!IsVisible) Show();
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            if (!Topmost) { Topmost = true; Topmost = false; }
+            ApplyDesktopLevel();
+            Activate();
+            cardGlass?.UpdateBackdrop();
+            Draw();
+        }
+
+        void ToggleWidgetVisibility()
+        {
+            if (IsVisible)
+            {
+                FinishAnimation();
+                SelectSlot(-1);
+                ClearBubbles();
+                Hide();
+            }
+            else
+            {
+                RevealWidget();
+            }
         }
 
         Rect WorkArea()
@@ -326,6 +429,7 @@ namespace QuotaRings
                 inspector.Left = Math.Max(area.Left+10,Math.Min(sideX,area.Right-inspector.Width-10));
                 double y = Top+RowCenter(Array.IndexOf(order,selected))-inspector.Height/2;
                 inspector.Top = Math.Max(area.Top+10,Math.Min(y,area.Bottom-inspector.Height-10));
+                inspectorGlass?.UpdateBackdrop();
                 PositionBubble();
                 return;
             }
@@ -333,6 +437,7 @@ namespace QuotaRings
             inspector.Left = Math.Max(area.Left + 10, Math.Min(x, area.Right - inspector.Width - 10));
             inspector.Top = Top + Height + 10 + inspector.Height < area.Bottom ?
                 Top + Height + 10 : Math.Max(area.Top, Top - 10 - inspector.Height);
+            inspectorGlass?.UpdateBackdrop();
             PositionBubble();
         }
 
@@ -348,6 +453,7 @@ namespace QuotaRings
                 inspector.Topmost = pinned || Topmost;
                 inspector.Show();
                 inspector.Activate();
+                inspectorGlass?.UpdateBackdrop();
             }
             PositionBubble();
         }
@@ -383,6 +489,7 @@ namespace QuotaRings
             }
             menu.Items.Add(new Separator());
             add(ClaudeStatus.Connected() ? "断开 Claude Code 状态栏…" : "连接 Claude Code 状态栏…", ConnectClaude, false);
+            add(PhoneRelay.IsConnected() ? "手机同步 · 已连接…" : "连接手机同步…", OpenPhoneSync, false);
             add("立即刷新", () => { Array.Clear(next, 0, 4); Tick(); }, false);
             add("最近使用的模型排在首位", () => { options.Follow = !options.Follow; SaveView(); Follow(); Draw(); }, options.Follow);
             menu.Items.Add(BubbleMenu());
@@ -390,14 +497,54 @@ namespace QuotaRings
             add("靠近屏幕边缘自动吸附", ToggleSnap, SnapEnabled);
             menu.Items.Add(EdgeMenu());
             add("加宽四环", () => { FinishAnimation(); options.Compact = !options.Compact; MoveTo(docked,false); }, !options.Compact);
+            add(IsVisible ? "收起悬浮窗（常驻托盘）" : "显示悬浮窗", ToggleWidgetVisibility, false);
             menu.Items.Add(StartupMenuItem());
             menu.Items.Add(new Separator());
             add("检查更新…", () => updates?.Check(true), false);
             add("退出 Quota Rings", Close, false);
+            FluentTheme.StyleContextMenu(menu);
             popup = true;
             menu.Closed += delegate { popup = false; };
-            menu.PlacementTarget = owner;
+            if (owner != null) menu.PlacementTarget = owner;
+            menu.Placement = PlacementMode.MousePoint;
             menu.IsOpen = true;
+        }
+
+        internal SyncSnapshot BuildPhoneSnapshot()
+        {
+            return SyncSnapshot.FromDesktop(slots, values, order);
+        }
+
+        void OpenPhoneSync()
+        {
+            if (phoneWindow != null)
+            {
+                if (phoneWindow.WindowState == WindowState.Minimized) phoneWindow.WindowState = WindowState.Normal;
+                phoneWindow.Activate();
+                phoneWindow.Focus();
+                return;
+            }
+            phoneWindow = new PhoneSetupWindow(BuildPhoneSnapshot);
+            phoneWindow.Closed += delegate { phoneWindow = null; Draw(); };
+            phoneWindow.Show();
+            phoneWindow.Activate();
+        }
+
+        async void TriggerAutoPhoneSync()
+        {
+            syncingPhone = true;
+            try
+            {
+                SyncSnapshot snapshot = BuildPhoneSnapshot();
+                bool sent = await PhoneRelay.SendAsync(snapshot, automatic: true);
+                if (sent && phoneWindow != null) phoneWindow.RefreshFromExternal();
+            }
+            catch (SyncError ex)
+            {
+                if (ex.Code != SyncErrorCode.NoReading && phoneWindow != null) phoneWindow.RefreshFromExternal();
+            }
+            catch (Exception) { }
+            finally { syncingPhone = false; }
         }
 
         MenuItem StartupMenuItem()
@@ -506,6 +653,11 @@ namespace QuotaRings
             if (!scanning && Sources.Now >= nextScan) { nextScan = Sources.Now + 2; ScanConversations(); }
             while (Antigravity.Pending.TryDequeue(out var item)) ApplyConversations(item);
             if (!checkingSwitch && Sources.Now % 3 == 0) PollSwitch();
+            if (!demo && !syncingPhone && PhoneRelay.IsConnected() && Sources.Now >= nextPhoneCheck)
+            {
+                nextPhoneCheck = Sources.Now + 30;
+                TriggerAutoPhoneSync();
+            }
             for (int i = 0; i < 4; i++)
                 if (slots[i] != null && Sources.Now >= next[i]) Refresh(i);
             if (comparing) Draw();

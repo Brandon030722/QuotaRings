@@ -17,7 +17,7 @@ namespace QuotaRings
         SnapRect dragOrigin, dragArea, targetFrame;
         EdgeSnap.Pull? attraction;
         Point pointerDown;
-        bool reordering, tracking, bypassed;
+        bool reordering, tracking, bypassed, animatingFrame;
         double portrait;
         readonly DispatcherTimer fold = new DispatcherTimer(DispatcherPriority.Render) {
             Interval = TimeSpan.FromMilliseconds(12)
@@ -136,8 +136,53 @@ namespace QuotaRings
                 if (neighbor.IntersectsWith(new Rect(raw.X+7,raw.Y+7,raw.W-14,raw.H-14))) { spanning=true; break; }
             }
             var frame = spanning ? raw : next.Frame;
+            if (!spanning)
+            {
+                Point clamped = ClampOuterScreenEdges(frame.X, frame.Y, frame.W, frame.H, screen, transform);
+                frame.X = clamped.X;
+                frame.Y = clamped.Y;
+            }
             Left = frame.X; Top = frame.Y;
+            cardGlass?.UpdateBackdrop();
             ShowContact(next.Edge,spanning ? 0 : next.Tension);
+        }
+
+        // 当不存在相邻显示器时对屏幕外边缘实施硬拦截，保留双屏跨屏拖动能力的同时防止悬浮窗拖飞出界
+        Point ClampOuterScreenEdges(double targetLeft, double targetTop, double w, double h, Screen curScreen, Matrix transform)
+        {
+            var curWork = curScreen.WorkingArea;
+            Rect curRect = new Rect(transform.Transform(new Point(curWork.Left, curWork.Top)),
+                                    transform.Transform(new Point(curWork.Right, curWork.Bottom)));
+            bool hasLeft = false, hasRight = false, hasTop = false, hasBottom = false;
+            foreach (var other in Screen.AllScreens)
+            {
+                if (other.DeviceName == curScreen.DeviceName) continue;
+                var ow = other.WorkingArea;
+                Rect otherRect = new Rect(transform.Transform(new Point(ow.Left, ow.Top)),
+                                          transform.Transform(new Point(ow.Right, ow.Bottom)));
+                bool overlapY = Math.Min(curRect.Bottom, otherRect.Bottom) - Math.Max(curRect.Top, otherRect.Top) > 10;
+                bool overlapX = Math.Min(curRect.Right, otherRect.Right) - Math.Max(curRect.Left, otherRect.Left) > 10;
+                if (overlapY && Math.Abs(otherRect.Right - curRect.Left) <= 24) hasLeft = true;
+                if (overlapY && Math.Abs(otherRect.Left - curRect.Right) <= 24) hasRight = true;
+                if (overlapX && Math.Abs(otherRect.Bottom - curRect.Top) <= 24) hasTop = true;
+                if (overlapX && Math.Abs(otherRect.Top - curRect.Bottom) <= 24) hasBottom = true;
+            }
+            const double pad = 2;
+            double x = targetLeft;
+            double y = targetTop;
+            if (!hasLeft) x = Math.Max(curRect.Left + pad, x);
+            if (!hasRight) x = Math.Min(curRect.Right - w - pad, x);
+            if (!hasTop) y = Math.Max(curRect.Top + pad, y);
+            if (!hasBottom) y = Math.Min(curRect.Bottom - h - pad, y);
+            return new Point(x, y);
+        }
+
+        internal Point ClampDragPositionForTest(double targetLeft, double targetTop, int physX, int physY)
+        {
+            var source = PresentationSource.FromVisual(this);
+            var transform = source?.CompositionTarget != null ? source.CompositionTarget.TransformFromDevice : Matrix.Identity;
+            var screen = Screen.FromPoint(new System.Drawing.Point(physX, physY));
+            return ClampOuterScreenEdges(targetLeft, targetTop, Width, Height, screen, transform);
         }
 
         void MoveTo(SnapEdge edge, bool animate)
@@ -163,13 +208,30 @@ namespace QuotaRings
 
         void AnimateFrame(object sender, EventArgs args)
         {
-            double t = animation.Elapsed.TotalSeconds/duration;
-            if (t >= 1) { FinishAnimation(); return; }
-            var frame = EdgeSnap.Tween(initialFrame,targetFrame,docked,t);
-            ApplyFrame(frame,EdgeSnap.Mix(initialPortrait,EdgeSnap.Side(docked) ? 1 : 0,EdgeSnap.Smooth(t/.74)),false);
-            double flash = docked == SnapEdge.None ? strength*(1-t) :
-                Math.Min(1,strength+5*t)*(1-EdgeSnap.Smooth((t-.32)/.68));
-            ShowContact(docked == SnapEdge.None ? contactEdge : docked,flash);
+            if (animatingFrame) return;
+            bool finished = false;
+            animatingFrame = true;
+            try
+            {
+                double t = animation.Elapsed.TotalSeconds/duration;
+                if (t >= 1)
+                {
+                    finished = true;
+                }
+                else
+                {
+                    var frame = EdgeSnap.Tween(initialFrame,targetFrame,docked,t);
+                    ApplyFrame(frame,EdgeSnap.Mix(initialPortrait,EdgeSnap.Side(docked) ? 1 : 0,EdgeSnap.Smooth(t/.74)),false);
+                    double flash = docked == SnapEdge.None ? strength*(1-t) :
+                        Math.Min(1,strength+5*t)*(1-EdgeSnap.Smooth((t-.32)/.68));
+                    ShowContact(docked == SnapEdge.None ? contactEdge : docked,flash);
+                }
+            }
+            finally
+            {
+                animatingFrame = false;
+            }
+            if (finished) FinishAnimation();
         }
 
         void FinishAnimation()
@@ -186,6 +248,7 @@ namespace QuotaRings
             portrait = progress;
             Width = frame.W; Height = frame.H; Left = frame.X; Top = frame.Y;
             if (redraw) Draw(false);
+            cardGlass?.UpdateBackdrop();
             Reposition();
             if (!final) return;
             film?.Hide();

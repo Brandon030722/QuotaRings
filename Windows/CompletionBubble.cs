@@ -255,14 +255,13 @@ namespace QuotaRings
             var shell = new Path {
                 Width = bubble.Width, Height = bubble.Height, Stretch = Stretch.None,
                 Data = outline,
-                Fill = new SolidColorBrush(Color.FromArgb(247,43,45,49)),
-                Stroke = White(64), StrokeThickness = 0.75, StrokeLineJoin = PenLineJoin.Round
+                Fill = new SolidColorBrush(Color.FromArgb(232, 22, 28, 36)),
+                Stroke = White(88), StrokeThickness = 0.75, StrokeLineJoin = PenLineJoin.Round
             };
             Place(canvas, shell, 0, 0);
-            var row = new DockPanel { Width = bodyWidth - 28, Height = 55 };
-            var tick = Label("✓",15,new SolidColorBrush(Color.FromRgb(23,41,31)),true);
-            tick.TextAlignment=TextAlignment.Center;
-            row.Children.Add(new Border { Width=23,Height=23,Background=Mint,CornerRadius=new CornerRadius(12),Child=tick,
+            var row = new DockPanel { Width = bodyWidth - 28, Height = 54 };
+            var tick = GlyphIcon("check", 12, new SolidColorBrush(Color.FromRgb(23, 41, 31)), 2.2);
+            row.Children.Add(new Border { Width=23,Height=23,Background=Mint,CornerRadius=new CornerRadius(11.5),Child=tick,
                 VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,10,0) });
             var body = new StackPanel { VerticalAlignment=VerticalAlignment.Center };
             body.Children.Add(line);
