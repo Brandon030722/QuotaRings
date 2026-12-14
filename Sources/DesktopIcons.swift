@@ -93,16 +93,22 @@ struct IconLayout {
         var taken = Array(origins.values) + reserved
         var result = home
         for key in home.keys.sorted() {
-            guard let p = home[key], let original = origins[key], obstacles.contains(where: { $0.intersects(original) }),
+            guard let p = home[key], let original = origins[key], let pressure = obstacles.first(where: { $0.intersects(original) }),
                   let area = areas.first(where: { $0.contains(p) }) else { continue }
             var best: CGPoint?
+            // At similar distances, push out from the card's centre. This lets
+            // neighbouring icons fan out rather than all sliding to one side.
+            let vx = original.midX - pressure.midX, vy = original.midY - pressure.midY
+            let magnitude = max(1, hypot(vx, vy))
             var cost = CGFloat.infinity
             for radius in 1...12 {
                 if CGFloat(radius) * min(step.width, step.height) > cost { break }
                 for x in -radius...radius {
                     for y in -radius...radius where max(abs(x),abs(y)) == radius {
                         let dx = CGFloat(x) * step.width, dy = CGFloat(y) * step.height
-                        let d = hypot(dx,dy)
+                        let travel = hypot(dx,dy)
+                        let outward = (dx * vx + dy * vy) / (travel * magnitude)
+                        let d = travel + min(step.width, step.height) * 0.20 * (1 - outward)
                         guard d < cost else { continue }
                         let b = original.offsetBy(dx: dx, dy: dy)
                         guard area.contains(b), !obstacles.contains(where: { $0.intersects(b) }),

@@ -36,6 +36,11 @@ enum DesktopChecks {
             precondition(icons.destinations(home: points, obstacles: [], areas: [left,primary]) == points)
             precondition(icons.destinations(home: points, obstacles: [left], areas: [left,primary]) == points)
         }
+        let row = ["upper": CGPoint(x: 1330, y: 496), "lower": CGPoint(x: 1330, y: 384)]
+        let layout = IconLayout(points: row, size: 64, right: false)
+        let card = CGRect(x: 1050, y: 324, width: 344, height: 164)
+        let away = layout.destinations(home: row, obstacles: [card], areas: [primary])
+        precondition(away["upper"]!.y > row["upper"]!.y && away["lower"]!.y < row["lower"]!.y)
         print("PASS · desktop icons, non-overlap, restoration, crowded display and secondary display")
     }
 
@@ -60,6 +65,12 @@ enum DesktopChecks {
         precondition(WidgetAvoidance([screen]).nearest(column, in: screen) == nil)
         let barrier = CGRect(x: 400, y: 350, width: 180, height: 180)
         let field = WidgetAvoidance([barrier])
+        let row = CGRect(x: 405, y: 456, width: 164, height: 164)
+        let slot = field.landing(row.offsetBy(dx: 20, dy: 0), in: screen, previous: nil)!
+        precondition(slot.minX == 408 && slot.minY == 538)
+        let center = CGRect(x: 408, y: 358, width: 164, height: 164)
+        precondition(field.landing(center.offsetBy(dx: 0, dy: -3), in: screen, previous: slot) == slot)
+        precondition(field.landing(center.offsetBy(dx: 0, dy: -13), in: screen, previous: slot)!.maxY == 342)
         let box = CGRect(x: 50, y: 368, width: 100, height: 80)
         let stop = field.slide(from: box, toward: box.offsetBy(dx: 950, dy: 0))
         precondition(stop.maxX == 392 && stop.midY == box.midY)

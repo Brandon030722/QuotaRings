@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
-const tag = "v1.6.9"
+const tag = "v1.6.10"
 const source = resolve(".build", tag)
 const tool = resolve("Tools/build-site.mjs")
 const root = mkdtempSync(join(tmpdir(), "quota-site-test-"))
@@ -57,10 +57,10 @@ try {
     assert.equal(asset.browser_download_url, `https://quota.youshu-archive.com/downloads/${tag}/${asset.name}`)
   }
   assert.equal(latest.assets.find(a => a.name.endsWith(".sig")).size, 64)
-  assert.match(read(release, "QuotaRings-Windows.exe.sig").toString(), /^1\.6\.8\n[A-Za-z0-9+/]{86}==\n$/)
-  // The Windows program and its detached signature must stay paired on this Mac-only release.
-  assert.equal(sha256(read(release, "QuotaRings-Windows.exe")), "9dd6aa6e5d2b8fb96dc1bcfcebcdee4d7de03806e704b60ca463eb2ff5fa11ce")
-  assert.equal(sha256(read(release, "QuotaRings-Windows.exe.sig")), "985b773443812b8a55ff1c85516f4042f10bd5dc50c103936cc620a0891caa59")
+  assert.match(read(release, "QuotaRings-Windows.exe.sig").toString(), /^1\.6\.10\n[A-Za-z0-9+/]{86}==\n$/)
+  // The Windows program and its detached signature must stay paired in this release.
+  assert.equal(sha256(read(release, "QuotaRings-Windows.exe")), "5738ec4c89ca732dcff9352569cdba803f5d1188aaf36362d8c0bae54ee853c6")
+  assert.equal(sha256(read(release, "QuotaRings-Windows.exe.sig")), "993a4122db11ff5fae4819a0983f7912f0b055bbf8b254ba80dbf80ae919121b")
   // Mobile assets are unchanged.
   assert.equal(sha256(read(release, "QuotaRings-Android.apk")), "9506591bc38d330c7cf774cfa8b268ba36e5b176c03718c84a6c14672760574e")
   assert.equal(sha256(read(release, "QuotaRings-iOS.zip")), "b673e8c4242512368aac672cec4e3b38a99a3faf859960cda1d02822e1d889ae")

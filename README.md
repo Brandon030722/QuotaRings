@@ -28,7 +28,7 @@
 
 <p align="center">
   <a href="https://quota.youshu-archive.com/">官方网站与直接下载</a>　·　
-  <a href="https://github.com/Brandon030722/QuotaRings/releases/tag/v1.6.9">1.6.9 更新说明</a>　·　
+  <a href="https://github.com/Brandon030722/QuotaRings/releases/tag/v1.6.10">1.6.10 更新说明</a>　·　
   <a href="Android/README.md">Android 图文教程</a>　·　
   <a href="iOS/README.md">iPhone 图文教程</a>　·　
   <a href="https://github.com/Brandon030722/QuotaRings/releases/latest/download/SHA256SUMS.txt">下载校验清单</a>
@@ -45,28 +45,30 @@
 
 四端预览使用相同的演示读数。Mac 和 Windows 展示桌面实际渲染，Android 由模拟器绘制原生小组件，iPhone 使用 Scriptable 绘制代码模拟。背景模糊和透明效果取决于系统与桌面设置。
 
-在电脑上点开网关的某一天，查看每个模型消耗的 Token 和调用次数。历史记录保存在本机。两种手机小组件都能从 Mac 接收加密的四环读数，支持不同账号和跨网络查看。
+在电脑上点开网关的某一天，查看每个模型消耗的 Token 和调用次数。历史记录保存在本机。手机小组件可以从 Mac 或 Windows 接收加密的四环读数，支持不同账号和跨网络查看。
 
-## 1.6.9 更新
+## 1.6.10 更新
 
-**Mac 上的四环可以贴着其他桌面组件滑动。** 拖近日历或电池，靠近的一侧会伸出一道玻璃弧光。沿边移动，弧光跟着指针走。松手后轻轻回弹，两个组件之间仍留有间隙。[拖动官网演示](https://quota.youshu-archive.com/#features)
-
-- Mac 1.6.8 用户重新启动后会自动检查正式版，看到 1.6.9 提示后点击「立即更新」。也可右键四环选择「检查更新…」。
-- 本次只更新 Mac。Windows 1.6.8.0 和手机端无需升级。
+- **Mac** 可以把四环拖过日历或电池，松手后弹到白色圆角框里的空位。想让桌面的文件夹也让开，请在「桌面显示」中开启「让桌面图标自动让位」。
+- **Windows** 新增加密手机同步、系统托盘和壁纸模糊玻璃。右键四环点「连接手机同步…」，扫码后可把四环收进托盘继续发送。
+- **HarmonyOS NEXT** 提供 [ArkTS 应用和 2×4 服务卡片源码](HarmonyOS/README.md)，需要自行编译签名。感谢 [@p2003722 的 PR #1](https://github.com/Brandon030722/QuotaRings/pull/1)。
+- 已安装 Mac 或 Windows 1.6.8 及以上版本，可重新启动后点击「立即更新」，也可以直接右键选择「检查更新…」。
 
 ### 桌面版更新提醒
 
 **Mac 和 Windows 在有新版本时才提醒你。** 每次启动和运行期间每 6 小时，四环会在后台检查 GitHub 正式版。看到版本号和更新说明后，可以立即更新、稍后提醒，或只跳过这个版本。
 
 - **Mac 旧版** · 1.5.1 至 1.6.7 用户右键四环 →「检查更新…」即可升级。更早版本请下载一次新版安装包。
-- **Windows 1.6.8 之前的版本** · 先右键四环退出，再下载运行一次 [1.6.8 安装包](https://github.com/Brandon030722/QuotaRings/releases/download/v1.6.9/QuotaRings-Windows.exe)。之后可直接在应用内升级。
+- **Windows 1.6.8 之前的版本** · 先右键四环退出，再下载运行一次 [1.6.10 安装包](https://github.com/Brandon030722/QuotaRings/releases/download/v1.6.10/QuotaRings-Windows.exe)。之后可直接在应用内升级。
 - Android 1.6.3 和 iPhone 1.6.2 沿用原文件，已配对的手机无需操作。
 
 ### Mac 自动避让
 
-**在 Mac 上，四环会给桌面小组件留出位置。** 拖向日历或电池组件时，四环会在边上停住。沿着边缘继续拖，就能滑到旁边的空位。原生组件后来挪过来，四环也会主动让位。
+**拖动时，四环可以经过其他桌面小组件。** 遇到不能停放的位置，白色圆角框标出最近的可用位置。松手后弹到框里。靠近直边仍有玻璃拉伸效果。[试试交互演示](https://quota.youshu-archive.com/#features)
 
-- 默认开启。右键四环 →「桌面显示」→「自动避让桌面小组件」可以单独关闭。按住 Option 拖动可暂时跳过吸附，仍会避让。开启「减弱动态效果」后不会拉伸或回弹。
+- 可选的图标让位需要允许控制访达。请将桌面按手动方式排列，四环移开、隐藏或正常退出时，未被手动挪走的图标会尝试回到原位。图标坐标只在内存中使用，不移动文件本身。[适用条件](docs/desktop-usage.md#mac-自动避让)
+
+- 小组件避让默认开启。右键四环 →「桌面显示」→「自动避让桌面小组件」可以单独关闭。按住 Option 拖动可暂时跳过吸附，仍会避让。开启「减弱动态效果」后不会拉伸或回弹。
 - 只在本机判断可识别的桌面窗口边界，无需录屏。系统未提供独立边界或桌面空间不足时，仍可能重叠。
 - Windows 保持原有桌面层级。
 
@@ -102,7 +104,7 @@ Mac 用户可以右键四环选择「检查更新…」。Windows 1.6.8 起可�
 
 - **Mac 外观**随桌面焦点切换。标准布局为 344 × 164 点，环内图标缩小 5%。右键「桌面显示」还能切到加宽或紧凑布局。
 - **Mac 和 Windows 开机自启动**默认关闭。需要时右键四环，勾选「开机自启动」，下次登录后就会自动打开。
-- **手机同步**由 Mac 每 5 分钟检查一次，读数未变时减少发送。iPhone 和 Android 请求 5 分钟的刷新间隔，手机系统和中转服务可能延后实际刷新。
+- **手机同步**支持 Mac 和 Windows，读数变化时以约 5 分钟为目标间隔，读数未变时减少发送。iPhone 和 Android 请求 5 分钟的刷新间隔，手机系统和中转服务可能延后实际刷新。
 
 <details>
 <summary>对比 Mac 桌面聚焦和失焦时的外观</summary>
@@ -119,8 +121,9 @@ Mac 用户可以右键四环选择「检查更新…」。Windows 1.6.8 起可�
 | --- | --- | --- |
 | macOS 14+ · Apple 芯片和 Intel | 解压 [Mac 安装包](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-macOS.zip)，双击 **Install Quota Rings.app**。安装器替换旧版后自动打开。已有 1.5.1 及以上版本可直接右键「检查更新…」 | `~/Applications/QuotaRings.app` |
 | Windows 10/11 · .NET Framework 4.8 | 右键退出正在运行的旧版，再双击 [QuotaRings-Windows.exe](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Windows.exe)。安装后自动启动，并添加开始菜单快捷方式 | `%LOCALAPPDATA%\Programs\QuotaRings\QuotaRings.exe` |
-| Android 9+ | 打开 [签名 APK](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Android.apk)，在应用内扫码连接 Mac | [应用与桌面小组件](Android/README.md) |
+| Android 9+ | 打开 [签名 APK](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Android.apk)，在应用内扫码连接 Mac 或 Windows | [应用与桌面小组件](Android/README.md) |
 | iPhone · Scriptable | 在 Mac 点「连接手机… → iPhone → 隔空投送」，或下载 [独立脚本](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRingsGo.js)。存入 Scriptable 后用手机相机扫码。升级时覆盖同名脚本即可保留配对 | [中号主屏幕小组件](iOS/README.md) |
+| HarmonyOS NEXT · API 20+ | 用 DevEco Studio 编译并为自己的测试设备签名，当前提供源码 | [应用与服务卡片](HarmonyOS/README.md) |
 
 Mac 和 Windows 都按当前用户安装。首次打开时，系统可能要求确认发布者。
 
@@ -162,6 +165,10 @@ Mac 和 Windows 从 1.6.8 起都会在启动时静默检查，运行期间每 6 
 更新只访问 GitHub 及其发布文件服务。两端都会检查 SHA-256 和发布签名，安装前保留旧程序。手动检查遇到网络错误可点「重试」。历史、网关配置、手机配对和同步任务均保存在安装目录之外。版本检查间隔与手机发送间隔互不影响。
 
 **从旧版升级** · Mac 1.5.1 至 1.6.7 需手动检查一次，确认找到新版后旧客户端会直接下载安装并重启。Mac 1.5.0 及更早版本请下载 [Mac 安装包](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-macOS.zip)。Windows 1.6.6.0 及更早版本请先退出，再运行[新版安装包](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Windows.exe)。
+
+## 从 Windows 连接手机
+
+在 1.6.10 右键四环或系统托盘图标 → **连接手机同步…**。先安装 Android 应用、iPhone 脚本或自行编译的鸿蒙客户端。选择平台并生成配对码，手机确认后再关闭配对窗。配对链接含解密密钥，请勿截图外传。Windows 通过 DPAPI 在当前用户下保护配对密钥。收起悬浮窗后托盘进程继续同步，退出程序后停止发送。切换发送电脑需要用新电脑的配对码连接。
 
 ## 在 Android 上看四环
 
@@ -238,7 +245,7 @@ Mac 版内置配对引导和手机脚本。右键桌面四环或点菜单栏圆�
 
 ### 数据刷新
 
-- 手机扫码同步从 Mac 每 5 分钟检查一次。读数有变化时发送，重复读数通常每 10 分钟补发一次。中转每天限发 250 条，余量紧张时按服务器返回的额度和重置时间降频，并预留 5 条供配对和手动操作。手机的刷新计时独立于 Mac，实际显示可能更晚。需要立刻查看时，先在 Mac 的「连接手机…」点「立即同步」，再到手机手动刷新。[ntfy 服务限制](https://docs.ntfy.sh/publish/#limitations)
+- Mac 和 Windows 以约 5 分钟为目标间隔同步手机。读数有变化时发送，重复读数通常每 10 分钟补发一次。中转每天限发 250 条，余量紧张时按服务器返回的额度和重置时间降频，并预留 5 条供配对和手动操作。手机的刷新计时独立于电脑，实际显示可能更晚。需要立刻查看时，先在 Mac 的「连接手机…」点「立即同步」，再到手机手动刷新。[ntfy 服务限制](https://docs.ntfy.sh/publish/#limitations)
 - Mac 的 Codex 每约 1.5 秒检查本地增量，并周期性核对账户。Antigravity 前台或活跃时约 4 秒，其余时间约 15 秒。Google 组内模型共享额度。Claude Code 通过状态栏上报。启用时会征求确认，并只在 `~/.claude/settings.json` 没有其他状态栏命令时注册。移动或卸载前可在同一菜单断开。
 - Mac 的自定义网关按近期活动约 10–45 秒刷新，DeepSeek 和 OpenRouter 约 60 秒。Windows 正常读取时约每 2 秒检查 Codex 和 Claude Code 的本机事件，每 4–15 秒查看 Antigravity，每 10–45 秒刷新网关。实际更新还取决于网络、服务结算和上报精度。
 - 趋势可切换 1 小时、6 小时、24 小时、7 天和 30 天。相同读数最多每分钟采样一次，间隔超过 5 分钟会断开曲线。30 天是图表回看范围，磁盘上的历史继续保存。
@@ -281,7 +288,7 @@ Mac 版内置配对引导和手机脚本。右键桌面四环或点菜单栏圆�
 | Mac 应用内更新 | 内置公钥验证 [Ed25519 签名](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-macOS.zip.sig)，并检查包内版本、应用标识和代码签名。 |
 | Windows 应用内更新 | 内置公钥验证 [P-256 发布签名](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Windows.exe.sig)，并核对安装包 SHA-256 和程序版本。 |
 | Android 发布身份 | 使用 `apksigner verify --verbose --print-certs QuotaRings-Android.apk`，对照 [签名证书 SHA-256](Android/signing-cert.sha256)。 |
-| 手机同步 | Mac 使用 ChaCha20-Poly1305 加密，手机在本地验证消息并解密。中转服务可见网络地址、发送时间和随机频道名。[同步协议](iOS/Remote/Transport.swift) · [Android 解密](Android/src/app/quotarings/Relay.java) |
+| 手机同步 | Mac 和 Windows 使用 ChaCha20-Poly1305 加密，手机在本地验证消息并解密。中转服务可见网络地址、发送时间和随机频道名。[同步协议](iOS/Remote/Transport.swift) · [Android 解密](Android/src/app/quotarings/Relay.java) |
 | 项目许可 | 项目原创代码采用 [MIT](LICENSE)，允许修改、商用和再分发，须保留版权与许可声明。 |
 
 APK 使用项目自签名证书。Mac 安装包采用本地临时签名，未经 Apple 公证。Windows 安装包未使用商业代码签名。上面的徽章对应构建结果、签名机制与协议实现。品牌图标和商标归各自权利人所有。Android 内含 [ZXing Core · Apache-2.0](Android/assets/ZXing-LICENSE.txt)，手机脚本内含 @noble/ciphers 的 MIT 声明。
@@ -301,7 +308,7 @@ make package     # 生成 Mac 通用安装包和手机包，均在 .build 目录
 
 发布 Mac 更新时，使用持有发布密钥的 Mac 执行 `make package`，再执行 `make sign-update`。将 `QuotaRings-macOS.zip` 和同目录下的 `QuotaRings-macOS.zip.sig` 一同上传 GitHub Release，并在校验清单中列出两份文件。正式标签使用 `v主版本.次版本.修订号`，与安装器和应用的版本对应。更新器会核对 GitHub 上的 SHA-256、Ed25519 签名、应用标识和版本，缺少签名或验证失败会停止安装。
 
-发布 Windows 更新时，把 Windows 测试机验证过的 EXE 放到 `.build/`，执行 `.build/sign-update --windows 1.6.8 .build/QuotaRings-Windows.exe`，将版本参数换为实际的三段程序版本。把 EXE 与同名 `.sig` 一起加入发布和 SHA-256 清单。沿用旧 Windows 包时同时沿用它的签名。独立维护者首次用 `.build/sign-update --windows-public-key` 生成公钥，写入 `Windows/UpdateKey.txt`，并将 `Windows/DesktopUpdate.cs` 的仓库地址换为自己的地址后重新构建。
+发布 Windows 更新时，把 Windows 测试机验证过的 EXE 放到 `.build/`，执行 `.build/sign-update --windows 1.6.10 .build/QuotaRings-Windows.exe`，将版本参数换为实际的三段程序版本。把 EXE 与同名 `.sig` 一起加入发布和 SHA-256 清单。沿用旧 Windows 包时同时沿用它的签名。独立维护者首次用 `.build/sign-update --windows-public-key` 生成公钥，写入 `Windows/UpdateKey.txt`，并将 `Windows/DesktopUpdate.cs` 的仓库地址换为自己的地址后重新构建。
 
 签名工具从当前用户的 macOS 钥匙串读取发布密钥。独立维护分支的发布者可用 `make .build/sign-update` 编译工具，执行 `.build/sign-update --public-key` 创建或读取自己的签名密钥并输出公钥。首次打包前将公钥写入 `Info.plist` 的 `UpdatePublicKey`，并把 `Sources/MacUpdate.swift` 的仓库地址改为自己的仓库。已经安装的客户端仅信任内置公钥。
 

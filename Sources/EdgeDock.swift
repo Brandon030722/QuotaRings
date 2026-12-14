@@ -232,7 +232,9 @@ import AppKit
         // Resolve the *final* footprint. Prefer sliding along the requested edge to
         // detaching. A completely occupied edge should not force a column over a widget.
         var next = requested
-        var safe = widgets.nearest(place(next), in: area, pinned: next)
+        let snapToCell = next == nil && enabled && !bypassed && dragStart != nil && widgets.blocked(frame)
+        var safe = snapToCell ? widgets.landing(place(nil), in: area, previous: preview?.frame)
+                              : widgets.nearest(place(next), in: area, pinned: next)
         if safe == nil && next != nil {
             next = nil
             safe = widgets.nearest(place(nil), in: area)

@@ -156,8 +156,24 @@ struct WidgetAvoidance {
     }
 
     // Gently line up adjacent glass edges. Do not attract a card at a distance.
-    func aligned(_ frame: CGRect, in area: CGRect) -> CGRect {
-        var best = frame, distance: CGFloat = 11
+    // Once inside a cell, snap the outline to the glass edge rather than letting
+    // it drift a few points with every movement of the pointer. Retain a short
+    // dead band at the bisector between two possible slots.
+    func landing(_ frame: CGRect, in area: CGRect, previous: CGRect?) -> CGRect? {
+        guard let free = nearest(frame, in: area) else { return nil }
+        guard blocked(frame) else { return free }
+        let target = aligned(free, in: area, tolerance: 25)
+        if let old = previous, old.size == target.size, area.contains(old), !blocked(old),
+           hypot(old.midX - target.midX, old.midY - target.midY) > 48,
+           hypot(old.midX - frame.midX, old.midY - frame.midY) <=
+               hypot(target.midX - frame.midX, target.midY - frame.midY) + 10 {
+            return old
+        }
+        return target
+    }
+
+    func aligned(_ frame: CGRect, in area: CGRect, tolerance: CGFloat = 11) -> CGRect {
+        var best = frame, distance = tolerance
         func consider(_ offset: CGFloat, horizontal: Bool) {
             guard abs(offset) < distance else { return }
             let next = frame.offsetBy(dx: horizontal ? offset : 0, dy: horizontal ? 0 : offset)

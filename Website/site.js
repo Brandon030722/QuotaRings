@@ -275,7 +275,28 @@ function contact(key, distance, center, release) {
     bridge.animate([{opacity:0},{opacity:.9,offset:.58},{opacity:0}],{duration:620,fill:'forwards'})
   }
 }
-function arrange(key, point, animate = true) {
+const outline = zone.querySelector('.drop-slot')
+const folders = [...zone.querySelectorAll('.desktop-folder')]
+function makeRoom(...cards) {
+  const occupied = [...cards, {x:calendar.offsetLeft,y:calendar.offsetTop,width:calendar.offsetWidth,height:calendar.offsetHeight}]
+  for (const folder of folders) {
+    const homeX = folder.offsetLeft, homeY = folder.offsetTop
+    const width = folder.offsetWidth, height = folder.offsetHeight
+    const clear = (x,y) => !occupied.some(c => x+width+8 > c.x && x < c.x+c.width+8 && y+height+8 > c.y && y < c.y+c.height+8)
+    let best = Infinity, target = {x:homeX,y:homeY,width,height}
+    for (let x = homeX; x >= 0; x -= width + 16) {
+      for (const y of [homeY, 12, calendar.offsetHeight+28, zone.clientHeight-height-12,
+                       ...cards.flatMap(c => [c.y-height-12,c.y+c.height+12])]) {
+        if (y < 8 || y+height > zone.clientHeight-8 || !clear(x,y)) continue
+        const distance = Math.hypot(x-homeX,y-homeY)
+        if (distance < best) { best = distance; target = {x,y,width,height} }
+      }
+    }
+    occupied.push(target)
+    folder.style.transform = 'translate('+(target.x-homeX)+'px,'+(target.y-homeY)+'px)'
+  }
+}
+function landing(key, point) {
   const w = zone.clientWidth, h = zone.clientHeight
   if (!w || !h) return
   const vertical = side(key)
@@ -287,6 +308,14 @@ function arrange(key, point, animate = true) {
   let x = key === 'left' ? 12 : key === 'right' ? w-width-12 : clampX
   let y = key === 'top' ? 12 : key === 'bottom' ? h-height-12 : clampY
   ;({x,y} = besideCalendar(x,y,width,key))
+  return {x, y, width, height, scale, vertical}
+}
+function arrange(key, point, animate = true) {
+  outline.hidden = true
+  const slot = landing(key, point)
+  if (!slot) return
+  const {x, y, width, height, scale, vertical} = slot
+  makeRoom(slot)
   glass.classList.toggle('dragging', !animate)
   glass.classList.toggle('turning', animate && side(docked) !== vertical)
   Object.assign(glass.style, {width:width+'px',height:height+'px',left:x+'px',top:y+'px',
@@ -326,10 +355,17 @@ glass.addEventListener('pointermove',e=>{
   const pull = (12-d)*Math.pow(Math.max(0,1-d/46),2)
   if (side(key)) x += key === 'left' ? pull : -pull
   else y += key === 'top' ? pull : -pull
-  ;({x,y} = besideCalendar(x,y,glass.offsetWidth,drag.key))
   Object.assign(glass.style,{left:x+'px',top:y+'px'})
   drag.point = {x:x+glass.offsetWidth/2,y:y+glass.offsetHeight/2}
   drag.cursor = {x:e.clientX-frame.x,y:e.clientY-frame.y}
+  // A wide card can touch the side long before the cursor reaches the magnet.
+  const overCell = x+glass.offsetWidth > calendar.offsetLeft && y < calendar.offsetTop+calendar.offsetHeight
+  const cursorGap = {left:drag.cursor.x,right:frame.width-drag.cursor.x,top:drag.cursor.y,bottom:frame.height-drag.cursor.y}
+  if (overCell && cursorGap[drag.key] > threshold(drag.key)) drag.key = 'free'
+  const slot = landing(drag.key, drag.point)
+  outline.hidden = Math.abs(x-slot.x) < 2 && Math.abs(y-slot.y) < 2 && Math.abs(slot.width-glass.offsetWidth) < 2
+  if (!outline.hidden) Object.assign(outline.style,{left:slot.x+'px',top:slot.y+'px',width:slot.width+'px',height:slot.height+'px',borderRadius:26*slot.scale+'px'})
+  makeRoom({x,y,width:glass.offsetWidth,height:glass.offsetHeight}, slot)
   if (!calendarContact(x,y,glass.offsetWidth,glass.offsetHeight,drag.cursor,false)) {
     contact(key,d+pull,side(key) ? drag.point.y : drag.point.x,false)
   }
