@@ -15,7 +15,7 @@ using Map = System.Collections.Generic.Dictionary<string, object>;
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly: AssemblyTitle("Quota Rings")]
 [assembly: AssemblyProduct("Quota Rings")]
-[assembly: AssemblyVersion("1.6.8.0")]
+[assembly: AssemblyVersion("1.6.10.0")]
 [assembly: System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)]
 
 namespace QuotaRings

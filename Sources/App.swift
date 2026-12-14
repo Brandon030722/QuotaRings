@@ -71,6 +71,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let first = defaults.object(forKey: "snapEnabled") == nil
         card.dock.enabled = first || defaults.bool(forKey: "snapEnabled")
         card.dock.avoidWidgets = defaults.object(forKey: "avoidWidgets") as? Bool ?? true
+        card.dock.icons.enabled = defaults.bool(forKey: "makeRoom")
+        card.dock.icons.unavailable = { [weak self] sorted in
+            guard let self else { return }
+            self.defaults.set(false, forKey: "makeRoom")
+            let message = sorted ? "请先在访达桌面将排序方式设为「无」，再开启图标让位。四环不会更改你的排序设置。"
+                : "请检查系统设置 → 隐私与安全性 → 自动化中，是否允许 Quota Rings 控制访达。允许后可重新开启图标让位。"
+            self.alert("桌面图标让位已暂停", info: message).runModal()
+        }
         let scale = max(1, defaults.double(forKey: "scale"))
         let lastHeight = defaults.double(forKey: "height")
         card.dock.restore(origin: defaults.string(forKey: "origin").map { NSPointFromString($0) },
@@ -104,6 +112,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         observeDesktopFocus()
         render()
         panel.orderFrontRegardless()
+        card.dock.updateIcons()
         monitor.start()
         do {
             try SyncSession.migrateRelay()
@@ -185,6 +194,19 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func restorePosition() {
         if let screen = NSScreen.main ?? NSScreen.screens.first { card.dock.reset(on: screen) }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        card.dock.interrupt()
+        card.dock.icons.restore()
+    }
+
+    @objc private func toggleIcons() {
+        let icons = card.dock.icons
+        icons.enabled.toggle()
+        defaults.set(icons.enabled, forKey: "makeRoom")
+        if icons.enabled { card.dock.updateIcons() }
+        else { icons.restore() }
     }
 
     @objc private func toggleAvoidance() {
@@ -423,6 +445,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(display, "保持置顶", #selector(toggleLevel), checked: defaults.bool(forKey: "float"))
         add(display, "靠近屏幕或组件边缘自动吸附", #selector(toggleSnap), checked: card.dock.enabled)
         add(display, "自动避让桌面小组件", #selector(toggleAvoidance), checked: card.dock.avoidWidgets)
+        add(display, "让桌面图标自动让位", #selector(toggleIcons), checked: card.dock.icons.enabled)
         let edges = branch(display, "贴边位置")
         for (edge, name) in zip(SnapEdge.allCases, ["左侧 · 竖排", "右侧 · 竖排", "顶部 · 横排", "底部 · 横排"]) {
             add(edges, name, #selector(pinEdge(_:)), object: edge.rawValue, checked: card.dock.edge == edge)
@@ -579,9 +602,15 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         applyLevel()
         reveal()
     }
-    private func reveal() { constrain(); panel.orderFrontRegardless() }
+    private func reveal() { panel.orderFrontRegardless(); constrain() }
     @objc private func toggleVisible() {
-        if panel.isVisible { bubbles.clear(); inspector.hide(); panel.orderOut(nil) } else { reveal() }
+        if panel.isVisible {
+            card.dock.interrupt()
+            bubbles.clear()
+            inspector.hide()
+            panel.orderOut(nil)
+            card.dock.icons.restore()
+        } else { reveal() }
     }
 
     private func alert(_ title: String, info: String) -> NSAlert {

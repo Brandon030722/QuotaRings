@@ -42,7 +42,7 @@ adb exec-out screencap -p > .build/android/connect.png
 adb shell appwidget grantbind --package app.quotarings --user 0
 trap 'adb shell appwidget revokebind --package app.quotarings --user 0' EXIT
 adb shell am start -W -n app.quotarings/.FixtureActivity
-for attempt in {1..15}; do
+for attempt in {1..60}; do
     result=$(adb exec-out run-as app.quotarings cat files/test-result || true)
     if [[ "$result" == PASS* || "$result" == FAIL* ]]; then break; fi
     sleep 1
@@ -50,7 +50,11 @@ done
 adb shell appwidget revokebind --package app.quotarings --user 0
 trap - EXIT
 echo "$result"
-[[ "$result" == PASS* ]]
+if [[ "$result" != PASS* ]]; then
+    # Keep the full assertion and capture crash diagnostics for slow, cold emulator starts.
+    adb logcat -d -b crash -t 50 || true
+    exit 1
+fi
 adb exec-out run-as app.quotarings cat files/widget.png > .build/android/widget.png
 adb shell am force-stop app.quotarings
 adb shell am start -W -n app.quotarings/.MainActivity

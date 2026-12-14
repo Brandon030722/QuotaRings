@@ -7,11 +7,12 @@
     <key>CFBundleIdentifier</key><string>local.quota-rings</string>
     <key>CFBundleExecutable</key><string>QuotaRings</string>
     <key>CFBundleIconFile</key><string>QuotaRings</string>
-    <key>CFBundleShortVersionString</key><string>1.6.9</string>
-    <key>CFBundleVersion</key><string>19</string>
+    <key>CFBundleShortVersionString</key><string>1.6.10</string>
+    <key>CFBundleVersion</key><string>20</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>UpdatePublicKey</key><string>DPnA7XaDMEh9YnBbqtIT9PDqJSYkdn32YBfV0gpbLnI=</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>NSAppleEventsUsageDescription</key><string>允许 Quota Rings 让访达移动挡住的桌面图标。四环移开后会将图标放回原位，不移动文件本身。</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>

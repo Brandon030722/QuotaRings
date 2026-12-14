@@ -19,6 +19,59 @@ import AppKit
     private var timer: Timer?
     private var endFrame: CGRect?
     private let film = LiquidContact()
+    private let outline = LandingOutline()
+    let icons = DesktopIcons()
+    private var dragStart: CGRect?
+    private var previousLevel: NSWindow.Level?
+    private struct Landing { let frame: CGRect; let edge: SnapEdge? }
+    private var preview: Landing?
+    private var escape: Any?
+    private var watchdog: Timer?
+
+    func updateIcons(_ rects: [CGRect]? = nil) {
+        guard icons.enabled, let window, window.isVisible else { return }
+        let cards = (rects ?? [window.frame]).map { $0.insetBy(dx: -6, dy: -6) }
+        icons.update(cards, reserved: widgets.frames, animate: !reduced)
+    }
+
+    private func lift(_ window: NSWindow) {
+        dragStart = window.frame
+        previousLevel = window.level
+        let level = Int(CGWindowLevelForKey(.desktopIconWindow)) + 6
+        if window.level.rawValue < level { window.level = NSWindow.Level(rawValue: level) }
+        window.orderFrontRegardless()
+        escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.keyCode == 53, let self, self.dragStart != nil {
+                self.interrupt()
+                return nil
+            }
+            return event
+        }
+        // A Space change or lost mouse-up must not strand the outline or the raised card.
+        if NSEvent.pressedMouseButtons & 1 != 0 {
+            watchdog = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    if NSEvent.pressedMouseButtons & 1 == 0 { self?.card?.cancelDrag(); self?.settle() }
+                }
+            }
+        }
+    }
+
+    private func lower() {
+        if let previousLevel { window?.level = previousLevel }
+        previousLevel = nil
+    }
+
+    func interrupt() {
+        if let origin = dragStart {
+            card?.cancelDrag()
+            cancel()
+            lower()
+            window?.setFrame(origin, display: true)
+            card?.moving?()
+            updateIcons()
+        } else { finish() }
+    }
     private var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     init(card: GlassCard) { self.card = card }
 
@@ -57,7 +110,7 @@ import AppKit
 
     func restore(origin: CGPoint?, previousHeight: CGFloat, scale: CGFloat, saved: SnapEdge?, firstUse: Bool) {
         guard let card, let fallback = NSScreen.main ?? NSScreen.screens.first else { return }
-        cancel()
+        interrupt()
         zoom = min(2, max(1, scale))
         let savedEdge = enabled ? saved : nil
         let original = savedEdge?.side == true ? card.style.column : card.style.size
@@ -82,7 +135,7 @@ import AppKit
 
     func reflow(scale: CGFloat? = nil, detach: Bool = false, animate: Bool = false) {
         guard let window else { return }
-        finish()
+        interrupt()
         guard let display = Self.screen(at: CGPoint(x:window.frame.midX, y:window.frame.midY)) ?? window.screen else {
             if let screen = NSScreen.main ?? NSScreen.screens.first { reset(on:screen) }
             return
@@ -109,21 +162,21 @@ import AppKit
         let raw = CGRect(origin:origin, size:window.frame.size)
         let last = pull == nil ? edge : (dragArea == area ? pull?.candidate : nil)
         let next = EdgeSnap.pull(raw, in:area, latched:last, enabled:enabled && !bypass)
-        if pull == nil { sampleWidgets() }
+        if pull == nil { sampleWidgets(); lift(window) }
         // A shared border is not a wall. The pointer may lead the card onto the next screen.
         let spanning = NSScreen.screens.contains { $0 != display && $0.frame.intersects(raw.insetBy(dx: 7, dy: 7)) }
         let target = spanning ? raw : EdgeSnap.clamp(next.frame, in: area)
-        var frame = widgets.slide(from: window.frame, toward: target)
-        if widgets.blocked(frame) {
-            frame = widgets.nearest(frame, in: area) ?? window.frame
+        var frame = target
+        let blocked = widgets.blocked(target)
+        let landing = area
+        let contact = next.edge
+        // A wide card may cover the side strip while the pointer is still over a calendar.
+        // Keep the row unless the user actually drags into the screen magnet.
+        let pointer = CGRect(origin: cursor, size: .zero)
+        let candidate = next.candidate.flatMap { magnet in
+            blocked && magnet.gap(pointer, in: area) > EdgeSnap.release ? nil : magnet
         }
-        let blocked = abs(frame.minX - target.minX) > 0.5 || abs(frame.minY - target.minY) > 0.5
-        // If another widget stopped us on the original display, the mouse alone
-        // cannot transfer the panel or engage a magnet on the other display.
-        let landing = blocked && frame.intersection(area).isEmpty ? window.screen?.visibleFrame ?? area : area
-        let contact = next.edge.flatMap { landing == area && (!blocked || abs($0.gap(frame, in: area)) <= EdgeSnap.reach) ? $0 : nil }
-        let candidate = contact.flatMap { !blocked || abs($0.gap(frame, in: area)) <= EdgeSnap.release ? next.candidate : nil }
-        if enabled && !bypass && !spanning && candidate == nil {
+        if enabled && !bypass && !spanning && candidate == nil && !blocked {
             frame = widgets.aligned(frame, in: landing)
         }
         // Preserve the screen magnet along its normal, but allow a second, perpendicular
@@ -145,7 +198,16 @@ import AppKit
         let tension = contact == nil ? 0 : next.tension
         pull = EdgeSnap.Pull(frame: frame, candidate: candidate, edge: contact, tension: tension)
         dragArea = landing
+        let targetSlot = resolve(candidate, from: frame, area: landing)
+        preview = targetSlot
         window.setFrameOrigin(frame.origin)
+        if targetSlot.frame != frame && !widgets.blocked(targetSlot.frame) {
+            let portrait: CGFloat = targetSlot.edge?.side == true ? 1 : 0
+            let style = card?.style ?? .standard
+            let radius = style.corner(portrait) * targetSlot.frame.width / style.footprint(portrait).width
+            outline.show(behind: window, frame: targetSlot.frame, radius: radius)
+        } else { outline.hide() }
+        updateIcons([frame, targetSlot.frame])
         if let nearby, let projected = widgets.contact(window.frame, in: landing, cursor: cursor, previous: nearby),
            projected.widget == nearby.widget, projected.edge == nearby.edge, nearby.strength > 0.015 {
             film.show(host: window, rect: projected.bridge, edge: projected.edge, strength: nearby.strength)
@@ -160,11 +222,8 @@ import AppKit
         move(to:pull.candidate, from:pull.frame, area:area, animate:true)
     }
 
-    private func move(to requested: SnapEdge?, from frame: CGRect, area: CGRect, animate: Bool, refresh: Bool = true) {
-        guard let window, let card else { return }
-        if refresh { sampleWidgets() }
-        let start = window.frame
-        let initial = card.portrait
+    // The outlined slot and the final frame are produced by the same placement solver.
+    private func resolve(_ requested: SnapEdge?, from frame: CGRect, area: CGRect) -> Landing {
         func place(_ target: SnapEdge?) -> CGRect {
             EdgeSnap.place(center:CGPoint(x:frame.midX, y:frame.midY),
                            size:size(for:target, in:area), in:area, edge:target,
@@ -178,10 +237,9 @@ import AppKit
             next = nil
             safe = widgets.nearest(place(nil), in: area)
         }
-        if safe == nil && !widgets.blocked(start) && start.size == size(for: edge, in: area)
-            && NSScreen.screens.contains(where: { $0.visibleFrame.contains(start) }) {
-            next = edge
-            safe = start
+        if safe == nil, let old = dragStart ?? window?.frame, !widgets.blocked(old),
+           NSScreen.screens.contains(where: { $0.visibleFrame.contains(old) }) {
+            return Landing(frame: old, edge: edge)
         }
         // If the entire display is full on first launch, keep the controls reachable.
         var goal = safe ?? place(requested)
@@ -193,23 +251,47 @@ import AppKit
             if area.contains(anchored), !widgets.blocked(anchored),
                widgets.slide(from: goal, toward: anchored) == anchored { goal = anchored }
         }
-        let destination = safe == nil ? requested : next
+        return Landing(frame: goal, edge: safe == nil ? requested : next)
+    }
+
+    private func move(to requested: SnapEdge?, from frame: CGRect, area: CGRect, animate: Bool, refresh: Bool = true) {
+        guard let window, let card else { return }
+        if refresh { sampleWidgets() }
+        let start = window.frame
+        let initial = card.portrait
+        let slot = preview.flatMap { !widgets.blocked($0.frame) ? $0 : nil } ?? resolve(requested, from: frame, area: area)
+        let destination = slot.edge
+        let goal = slot.frame
+        let returning = dragStart != nil && (widgets.blocked(start) || hypot(start.midX - goal.midX, start.midY - goal.midY) > 35)
+        let neighbor = widgetContact.flatMap { widgets.frames.contains($0.widget) ? $0 : nil }
         let targetProgress: CGFloat = destination?.side == true ? 1 : 0
         let contact = pull?.edge
         let tension = pull?.tension ?? 0
         cancel()
         edge = destination
         endFrame = goal
+        updateIcons([goal])
         guard animate && !reduced && (start != goal || destination != nil || contact != nil || neighbor != nil) else { finish(); return }
         let begin = ProcessInfo.processInfo.systemUptime
-        let duration: Double = initial == targetProgress ? 0.30 : 0.41
+        let duration: Double = returning ? 0.39 : (initial == targetProgress ? 0.30 : 0.41)
         let timer = Timer(timeInterval:1.0 / 90, repeats:true) { [weak self] tick in
             MainActor.assumeIsolated {
                 guard let self, let window = self.window, let card = self.card else { tick.invalidate(); return }
                 let t = (ProcessInfo.processInfo.systemUptime - begin) / duration
                 guard t < 1 else { self.finish(); return }
                 let p = EdgeSnap.smooth(min(1,t / 0.74))
-                var frame = EdgeSnap.interpolate(start, goal, progress:p)
+                let spring = 1 - exp(-6.8 * t) * (cos(9 * t) + (6.8 / 9) * sin(9 * t))
+                let travel: CGFloat = returning ? CGFloat(spring) : p
+                var frame = EdgeSnap.interpolate(start, goal, progress: travel)
+                if returning {
+                    frame.size = EdgeSnap.interpolate(start, goal, progress: p).size
+                    if travel > 1 {
+                        let distance: CGFloat = hypot(start.midX - goal.midX, start.midY - goal.midY)
+                        let capped = EdgeSnap.interpolate(start, goal, progress: 1 + min(travel - 1, CGFloat(6) / max(1, distance)))
+                        frame.origin = capped.origin
+                        if area.contains(goal) { frame = EdgeSnap.clamp(frame, in: area) }
+                    }
+                }
                 if let next = destination {
                     // Keep the moving rim near its boundary while the four rings fold into a column.
                     let wave = sin(t * .pi * 2.5) * pow(1-t,2)
@@ -221,7 +303,7 @@ import AppKit
                     let recoiled = neighbor.edge.shift(frame, by: bounce.rounded())
                     if area.contains(recoiled) && !self.widgets.blocked(recoiled) { frame = recoiled }
                 }
-                if self.widgets.blocked(frame) {
+                if !returning && self.widgets.blocked(frame) {
                     guard let free = self.widgets.nearest(frame, in: area) else { self.finish(); return }
                     frame = free
                 }
@@ -245,6 +327,13 @@ import AppKit
     }
 
     private func cancel() {
+        if let escape { NSEvent.removeMonitor(escape) }
+        escape = nil
+        watchdog?.invalidate()
+        watchdog = nil
+        dragStart = nil
+        preview = nil
+        outline.hide()
         timer?.invalidate()
         timer = nil
         pull = nil
@@ -261,9 +350,47 @@ import AppKit
         cancel()
         card?.portrait = edge?.side == true ? 1 : 0
         window?.setFrame(target, display:true)
+        lower()
         card?.didMove?()
     }
 }
+
+/// An empty slot, ordered behind the moving window, never intercepts the drag.
+@MainActor private final class LandingOutline {
+    private var panel: NSPanel?
+
+    func hide() { panel?.orderOut(nil) }
+
+    func show(behind host: NSWindow, frame: CGRect, radius: CGFloat) {
+        if panel == nil {
+            let slot = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            slot.ignoresMouseEvents = true
+            slot.animationBehavior = .none
+            slot.backgroundColor = .clear
+            slot.hasShadow = false
+            slot.isOpaque = false
+            slot.hidesOnDeactivate = false
+            slot.isReleasedWhenClosed = false
+            let view = SlotView(frame: CGRect(origin: .zero, size: frame.size))
+            view.wantsLayer = true
+            view.layer?.cornerCurve = .continuous
+            view.layer?.borderWidth = 2
+            view.layer?.borderColor = NSColor.white.withAlphaComponent(0.63).cgColor
+            view.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.095).cgColor
+            slot.contentView = view
+            panel = slot
+        }
+        guard let panel else { return }
+        panel.setFrame(frame, display: false)
+        panel.contentView?.layer?.cornerRadius = radius
+        if !panel.isVisible {
+            panel.collectionBehavior = host.collectionBehavior
+            panel.level = host.level
+            panel.order(.below, relativeTo: host.windowNumber)
+        }
+    }
+}
+final class SlotView: NSView {}
 
 /// Short-lived meniscus between the glass and the work-area edge. Never catches clicks.
 @MainActor private final class LiquidContact {

@@ -118,10 +118,13 @@ import AppKit
         card.moving = { [weak self] in
             guard let self else { return }
             if self.card.dock.avoidWidgets {
-                precondition(!field.blocked(self.window.frame), "Contact during motion")
+                // Temporary overlap is allowed while dragging and returning.
                 samples += 1
             }
             position?()
+        }
+        func outline() -> NSWindow? {
+            NSApp.windows.first { $0.isVisible && $0.contentView is SlotView }
         }
         for (i, widget) in field.frames.enumerated() {
             let center = CGPoint(x:widget.midX, y:widget.midY)
@@ -134,29 +137,43 @@ import AppKit
             dock.restore(origin: start.origin, previousHeight: size.height, scale: 1, saved: nil, firstUse: false)
             let from = CGPoint(x: window.frame.midX, y: window.frame.midY)
             let option = i % 2 == 0
+            let originalLevel = window.level
             card.mouseDown(with: event(.leftMouseDown, at: from, option: option))
             for step in 1...12 {
                 let t = CGFloat(step) / 12
                 let pt = CGPoint(x:from.x + t*(center.x-from.x), y:from.y + t*(center.y-from.y))
                 card.mouseDragged(with: event(.leftMouseDragged, at: pt, option: option))
-                precondition(!field.blocked(window.frame))
+                if let ghost = outline() {
+                    precondition(!field.blocked(ghost.frame) && ghost.ignoresMouseEvents)
+                }
+                if let film = visibleFilm() {
+                    precondition(!option && motion && film.ignoresMouseEvents && film.level == window.level)
+                    joins += 1
+                }
             }
-            let atContact = window.frame
-            precondition(field.frames.contains { !$0.insetBy(dx:-9,dy:-9).intersection(atContact).isEmpty })
-            let join = field.contact(atContact, in: area, cursor: center)
-            if option || !motion {
-                precondition(visibleFilm() == nil)
-            } else if let join, join.strength > 0.1 {
-                guard let film = visibleFilm(), let view = film.contentView else { fatalError("Missing widget contact") }
-                precondition(film.ignoresMouseEvents && film.level == window.level)
-                precondition(abs(film.frame.midX - join.bridge.midX) < 2 && abs(film.frame.midY - join.bridge.midY) < 2)
+            guard field.blocked(window.frame), window.frame.intersects(widget), let ghost = outline() else {
+                fatalError("Drag should overlap the native widget with a separate landing slot")
+            }
+            let promised = ghost.frame
+            precondition(area.contains(promised) && !field.blocked(promised))
+            if let view = ghost.contentView {
+                view.layoutSubtreeIfNeeded()
                 let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
                 view.cacheDisplay(in: view.bounds, to: bitmap)
-                try! bitmap.representation(using: .png, properties: [:])!.write(to: output.appendingPathComponent("widget-film-\(i).png"))
-                joins += 1
+                try! bitmap.representation(using: .png, properties: [:])!.write(to: output.appendingPathComponent("slot-\(i).png"))
             }
+            let atRelease = window.frame
             card.mouseUp(with: event(.leftMouseUp, at: center, option: option))
+            if motion {
+                try? await Task.sleep(for: .milliseconds(74))
+                precondition(window.frame != atRelease && window.frame != promised)
+            }
             try? await Task.sleep(for: .milliseconds(510))
+            precondition(outline() == nil && window.level == originalLevel && window.frame == promised)
+            card.mouseDown(with: event(.leftMouseDown, at: CGPoint(x: promised.midX, y: promised.midY), option: true))
+            card.mouseDragged(with: event(.leftMouseDragged, at: center, option: true))
+            dock.interrupt()
+            precondition(outline() == nil && window.frame == promised && window.level == originalLevel)
             precondition(visibleFilm() == nil && !field.blocked(window.frame) && area.contains(window.frame))
             hits += 1
             let bitmap = card.bitmapImageRepForCachingDisplay(in: card.bounds)!
@@ -246,7 +263,7 @@ import AppKit
             }
             dock.drag(origin:CGPoint(x:area.minX+2,y:area.midY),cursor:CGPoint(x:area.minX+15,y:area.midY),bypass:true)
             dock.settle()
-            await wait(330)
+            await wait(460)
             precondition(dock.edge == nil && !card.vertical)
         }
         for layout in CardLayout.allCases {

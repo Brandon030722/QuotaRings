@@ -17,7 +17,10 @@ trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage"/{classes,dex,gen}
 lib=${ZXING_JAR:-"$out/core-3.5.3.jar"}
 if [[ ! -f "$lib" ]]; then
-    curl --retry 2 -fsSL -o "$stage/core.jar" https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar
+    path=com/google/zxing/core/3.5.3/core-3.5.3.jar
+    # On Maven Central rate limiting, use its Google mirror. Both must pass the same pinned hash below.
+    curl --retry 2 -fsSL -o "$stage/core.jar" "https://repo.maven.apache.org/maven2/$path" ||
+        curl --retry 2 -fsSL -o "$stage/core.jar" "https://maven-central.storage-download.googleapis.com/maven2/$path"
     mv "$stage/core.jar" "$lib"
 fi
 python3 - "$stage" "$lib" "$mode" <<'PY'

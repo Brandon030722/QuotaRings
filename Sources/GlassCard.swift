@@ -191,8 +191,17 @@ final class GlassCard: NSView, NSViewToolTipOwner {
         event.window?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
     }
 
+    func cancelDrag() {
+        stopComparison()
+        drawing.dragging = nil
+        dragSlot = nil
+        dragStart = nil
+        original = nil
+        dragged = false
+    }
+
     override func mouseDown(with event: NSEvent) {
-        dock.finish()
+        dock.interrupt()
         dragStart = screenPoint(event)
         original = window?.frame.origin
         dragSlot = event.modifierFlags.contains(.command) ? index(at: convert(event.locationInWindow, from: nil)) : nil

@@ -14,7 +14,29 @@ enum DesktopChecks {
         geometry()
         edges()
         widgets()
+        iconLayout()
         print("PASS · desktop cost precedence and rate overrides, schema upgrade, JSONL, Hub, privacy and bubble placement")
+    }
+
+    private static func iconLayout() {
+        let left = CGRect(x: -1200, y: -400, width: 1200, height: 1500)
+        let primary = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let points = ["a":CGPoint(x: -65, y: 50), "b":CGPoint(x: -65, y: 162), "c":CGPoint(x: 500, y: 300)]
+        let obstacle = CGRect(x: -344, y: 25, width: 344, height: 164)
+        let widget = CGRect(x: -410, y: 215, width: 400, height: 190)
+        for right in [false, true] {
+            let icons = IconLayout(points: points, size: 64, right: right)
+            let goals = icons.destinations(home: points, obstacles: [obstacle], areas: [left, primary], reserved: [widget])
+            precondition(goals["c"] == points["c"])
+            for key in ["a","b"] {
+                let box = icons.box(goals[key]!)
+                precondition(left.contains(box) && !widget.intersects(box) && !obstacle.intersects(box))
+            }
+            precondition(!icons.box(goals["a"]!).intersects(icons.box(goals["b"]!)))
+            precondition(icons.destinations(home: points, obstacles: [], areas: [left,primary]) == points)
+            precondition(icons.destinations(home: points, obstacles: [left], areas: [left,primary]) == points)
+        }
+        print("PASS · desktop icons, non-overlap, restoration, crowded display and secondary display")
     }
 
     private static func widgets() {
