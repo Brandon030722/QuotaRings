@@ -28,7 +28,7 @@
 
 <p align="center">
   <a href="https://quota.youshu-archive.com/">官方网站与直接下载</a>　·　
-  <a href="https://github.com/Brandon030722/QuotaRings/releases/tag/v1.6.10">1.6.10 更新说明</a>　·　
+  <a href="https://github.com/Brandon030722/QuotaRings/releases/tag/v1.6.11">1.6.11 更新说明</a>　·　
   <a href="Android/README.md">Android 图文教程</a>　·　
   <a href="iOS/README.md">iPhone 图文教程</a>　·　
   <a href="https://github.com/Brandon030722/QuotaRings/releases/latest/download/SHA256SUMS.txt">下载校验清单</a>
@@ -47,11 +47,11 @@
 
 在电脑上点开网关的某一天，查看每个模型消耗的 Token 和调用次数。历史记录保存在本机。手机小组件可以从 Mac 或 Windows 接收加密的四环读数，支持不同账号和跨网络查看。
 
-## 1.6.10 更新
+## 1.6.11 更新
 
-- **Mac** 可以把四环拖过日历或电池，松手后弹到白色圆角框里的空位。想让桌面的文件夹也让开，请在「桌面显示」中开启「让桌面图标自动让位」。
-- **Windows** 新增加密手机同步、系统托盘和壁纸模糊玻璃。右键四环点「连接手机同步…」，扫码后可把四环收进托盘继续发送。
-- **HarmonyOS NEXT** 提供 [ArkTS 应用和 2×4 服务卡片源码](HarmonyOS/README.md)，需要自行编译签名。感谢 [@p2003722 的 PR #1](https://github.com/Brandon030722/QuotaRings/pull/1)。
+- **关闭后留在托盘**。Windows 任务栏关闭主窗口、按 Alt+F4 或最小化四环后，读数、用量历史和手机同步继续更新。左键单击托盘图标，或从开始菜单再次打开，即可恢复四环。要停止后台运行，右键选择「退出 Quota Rings」。
+- **全屏时自动让开**。游戏或视频的内容铺满四环所在屏幕时，四环临时取消置顶，隐藏固定详情并暂停任务气泡。退出全屏后恢复之前的置顶选择和固定详情。普通最大化窗口仍按原来的置顶设置显示。[使用说明](docs/desktop-usage.md#windows-手机同步与托盘)
+- **Mac** 同步版本号和更新签名，功能不变。手机文件不变。[HarmonyOS NEXT 源码](HarmonyOS/README.md) 继续提供。
 - 已安装 Mac 或 Windows 1.6.8 及以上版本，可重新启动后点击「立即更新」，也可以直接右键选择「检查更新…」。
 
 ### 桌面版更新提醒
@@ -59,7 +59,7 @@
 **Mac 和 Windows 在有新版本时才提醒你。** 每次启动和运行期间每 6 小时，四环会在后台检查 GitHub 正式版。看到版本号和更新说明后，可以立即更新、稍后提醒，或只跳过这个版本。
 
 - **Mac 旧版** · 1.5.1 至 1.6.7 用户右键四环 →「检查更新…」即可升级。更早版本请下载一次新版安装包。
-- **Windows 1.6.8 之前的版本** · 先右键四环退出，再下载运行一次 [1.6.10 安装包](https://github.com/Brandon030722/QuotaRings/releases/download/v1.6.10/QuotaRings-Windows.exe)。之后可直接在应用内升级。
+- **Windows 1.6.8 之前的版本** · 先右键四环退出，再下载运行一次 [1.6.11 安装包](https://github.com/Brandon030722/QuotaRings/releases/download/v1.6.11/QuotaRings-Windows.exe)。之后可直接在应用内升级。
 - Android 1.6.3 和 iPhone 1.6.2 沿用原文件，已配对的手机无需操作。
 
 ### Mac 自动避让
@@ -168,7 +168,7 @@ Mac 和 Windows 从 1.6.8 起都会在启动时静默检查，运行期间每 6 
 
 ## 从 Windows 连接手机
 
-在 1.6.10 右键四环或系统托盘图标 → **连接手机同步…**。先安装 Android 应用、iPhone 脚本或自行编译的鸿蒙客户端。选择平台并生成配对码，手机确认后再关闭配对窗。配对链接含解密密钥，请勿截图外传。Windows 通过 DPAPI 在当前用户下保护配对密钥。收起悬浮窗后托盘进程继续同步，退出程序后停止发送。切换发送电脑需要用新电脑的配对码连接。
+从 1.6.10 起，右键四环或系统托盘图标 → **连接手机同步…**。先安装 Android 应用、iPhone 脚本或自行编译的鸿蒙客户端。选择平台并生成配对码，手机确认后再关闭配对窗。配对链接含解密密钥，请勿截图外传。Windows 通过 DPAPI 在当前用户下保护配对密钥。收起悬浮窗后托盘进程继续同步，退出程序后停止发送。切换发送电脑需要用新电脑的配对码连接。
 
 ## 在 Android 上看四环
 
@@ -226,6 +226,7 @@ Mac 版内置配对引导和手机脚本。右键桌面四环或点菜单栏圆�
 | 功能 | macOS | Windows |
 | --- | --- | --- |
 | 四个圆环、移动、置顶、手动刷新 | 支持 | 支持 |
+| 关闭主窗收进托盘、全屏自动让开 | — | 支持 |
 | 登录时自动打开，默认关闭 | 支持 | 支持 |
 | 额度和余额趋势、按日模型明细 | SQLite 本地保存 | JSON 本地保存 |
 | 模型花费、Token 明细、自填单价 | 支持 | 支持 |
@@ -308,7 +309,7 @@ make package     # 生成 Mac 通用安装包和手机包，均在 .build 目录
 
 发布 Mac 更新时，使用持有发布密钥的 Mac 执行 `make package`，再执行 `make sign-update`。将 `QuotaRings-macOS.zip` 和同目录下的 `QuotaRings-macOS.zip.sig` 一同上传 GitHub Release，并在校验清单中列出两份文件。正式标签使用 `v主版本.次版本.修订号`，与安装器和应用的版本对应。更新器会核对 GitHub 上的 SHA-256、Ed25519 签名、应用标识和版本，缺少签名或验证失败会停止安装。
 
-发布 Windows 更新时，把 Windows 测试机验证过的 EXE 放到 `.build/`，执行 `.build/sign-update --windows 1.6.10 .build/QuotaRings-Windows.exe`，将版本参数换为实际的三段程序版本。把 EXE 与同名 `.sig` 一起加入发布和 SHA-256 清单。沿用旧 Windows 包时同时沿用它的签名。独立维护者首次用 `.build/sign-update --windows-public-key` 生成公钥，写入 `Windows/UpdateKey.txt`，并将 `Windows/DesktopUpdate.cs` 的仓库地址换为自己的地址后重新构建。
+发布 Windows 更新时，把 Windows 测试机验证过的 EXE 放到 `.build/`，执行 `.build/sign-update --windows 1.6.11 .build/QuotaRings-Windows.exe`，将版本参数换为实际的三段程序版本。把 EXE 与同名 `.sig` 一起加入发布和 SHA-256 清单。沿用旧 Windows 包时同时沿用它的签名。独立维护者首次用 `.build/sign-update --windows-public-key` 生成公钥，写入 `Windows/UpdateKey.txt`，并将 `Windows/DesktopUpdate.cs` 的仓库地址换为自己的地址后重新构建。
 
 签名工具从当前用户的 macOS 钥匙串读取发布密钥。独立维护分支的发布者可用 `make .build/sign-update` 编译工具，执行 `.build/sign-update --public-key` 创建或读取自己的签名密钥并输出公钥。首次打包前将公钥写入 `Info.plist` 的 `UpdatePublicKey`，并把 `Sources/MacUpdate.swift` 的仓库地址改为自己的仓库。已经安装的客户端仅信任内置公钥。
 
