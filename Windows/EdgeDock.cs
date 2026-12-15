@@ -260,7 +260,7 @@ namespace QuotaRings
         {
             var frame = FrameNow;
             double gap = frame.Gap(edge,dragArea);
-            if (amount < .015 || gap <= 0 || gap >= 68 || !SystemParameters.ClientAreaAnimation) {
+            if (fullscreen || amount < .015 || gap <= 0 || gap >= 68 || !SystemParameters.ClientAreaAnimation) {
                 film?.Hide();
                 return;
             }

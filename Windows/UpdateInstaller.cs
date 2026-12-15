@@ -38,7 +38,8 @@ namespace QuotaRings
                     if (!ok || helper.HasExited) throw new IOException();
                 }
             }
-            Application.Current.Shutdown();
+            if (Application.Current.MainWindow is Widget widget) widget.ExitWidget();
+            else Application.Current.Shutdown();
         }
 
         // The new executable is its own installer. Never accept an arbitrary destination.

@@ -51,6 +51,9 @@ namespace QuotaRings
         System.Drawing.Icon trayIcon;
 
         readonly UpdatePanel updates;
+        bool exiting, trayPending, fullscreen, initialized;
+        readonly Fullscreen screenGuard = new Fullscreen();
+        readonly DispatcherTimer screenTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
 
         [DllImport("user32.dll")]
         static extern bool SetForegroundWindow(IntPtr handle);
@@ -58,7 +61,7 @@ namespace QuotaRings
         public Widget(bool demo, bool updated = false)
         {
             this.demo = demo;
-            if (!demo) updates = new UpdatePanel();
+            if (!demo) updates = new UpdatePanel(() => fullscreen || !IsVisible || trayPending);
             prices = demo ? new RateBook() : RateBook.Load();
             Title = "Quota Rings";
             options = demo ? new Appearance() : Storage.Load("appearance", new Appearance());
@@ -80,6 +83,7 @@ namespace QuotaRings
                 Top = options.TopEdge.Value;
             }
             cardGlass = Attach(this, card, false);
+            ResizeMode = ResizeMode.CanMinimize;
             inspectorGlass = Attach(inspector, sheet, true, 20);
             var defaults = new[] { Profile.Builtin("codex"), Profile.Builtin("gemini"),
                 Profile.Builtin("partner"), !demo && ClaudeStatus.Connected() ? Profile.Builtin("claude") : null };
@@ -94,13 +98,33 @@ namespace QuotaRings
                 if (values[i].Updated > 0) notices[i] = "上次读数";
             }
             Loaded += delegate {
+                if (initialized) return;
+                initialized = true;
                 inspector.Owner = this;
                 SetupDock();
                 cardGlass?.UpdateBackdrop(true);
-                if (!demo) { InitTray(); Tick(); timer.Start(); updates.Start(updated); }
+                if (!demo) {
+                    InitTray();
+                    CheckFullscreen();
+                    screenTimer.Tick += delegate { CheckFullscreen(); };
+                    screenTimer.Start();
+                    Tick();
+                    timer.Start();
+                    updates.Start(updated);
+                }
             };
             LocationChanged += delegate { Reposition(); };
+            Closing += (sender,e) => {
+                // Taskbar Close and Alt+F4 go through WM_CLOSE. WPF cannot hide
+                // inside Closing, so cancel first and hide on the next dispatch.
+                if (CanMinimizeToTray) { e.Cancel = true; RequestTray(); }
+            };
+            StateChanged += delegate {
+                if (WindowState == WindowState.Minimized && CanMinimizeToTray) RequestTray();
+            };
             Closed += delegate {
+                exiting = true;
+                screenTimer.Stop();
                 updates?.Stop();
                 timer.Stop();
                 hold.Stop();
@@ -116,7 +140,7 @@ namespace QuotaRings
                 trayIcon = null;
             };
             inspector.Closing += (sender, e) => {
-                if (!IsVisible || !inspector.IsVisible) return;
+                if (exiting || !IsVisible || !inspector.IsVisible) return;
                 e.Cancel = true;
                 Dispatcher.BeginInvoke(new Action(() => { if (IsVisible) SelectSlot(-1); }));
             };
@@ -379,30 +403,92 @@ namespace QuotaRings
             tray.Text = summary;
         }
 
-        void RevealWidget()
+        bool CanMinimizeToTray => !exiting && tray?.Visible == true && !Dispatcher.HasShutdownStarted;
+
+        void RequestTray()
         {
-            if (!IsVisible) Show();
+            if (trayPending) return;
+            trayPending = true;
+            Dispatcher.BeginInvoke(new Action(() => {
+                if (trayPending && CanMinimizeToTray) HideToTray();
+                trayPending = false;
+            }));
+        }
+
+        void HideToTray()
+        {
+            if (!IsVisible) return;
+            FinishAnimation();
+            ClearBubbles();
+            SelectSlot(-1);
+            film?.Hide();
+            Hide();
+            screenTimer.Stop();
+        }
+
+        internal void RevealWidget()
+        {
+            if (exiting || Dispatcher.HasShutdownStarted) return;
+            trayPending = false;
             if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-            if (!Topmost) { Topmost = true; Topmost = false; }
+            if (!IsVisible) Show();
+            if (!demo) {
+                screenTimer.Start();
+                CheckFullscreen();
+            }
             ApplyDesktopLevel();
-            Activate();
+            if (!fullscreen) updates?.ResumeOffer();
+            if (!fullscreen && Topmost) Activate();
             cardGlass?.UpdateBackdrop();
             Draw();
         }
 
         void ToggleWidgetVisibility()
         {
-            if (IsVisible)
-            {
-                FinishAnimation();
-                SelectSlot(-1);
+            if (IsVisible) HideToTray();
+            else RevealWidget();
+        }
+
+        internal void ExitWidget()
+        {
+            exiting = true;
+            Application.Current.Shutdown();
+        }
+
+        void CheckFullscreen()
+        {
+            if (!IsVisible || exiting || tracking || WindowState == WindowState.Minimized) return;
+            SetFullscreen(screenGuard.Over(new WindowInteropHelper(this).Handle));
+        }
+
+        void SetFullscreen(bool covered)
+        {
+            if (fullscreen == covered) return;
+            fullscreen = covered;
+            if (covered) {
                 ClearBubbles();
-                Hide();
+                film?.Hide();
+                if (inspector.IsVisible) {
+                    if (pinned) inspector.Hide();
+                    else SelectSlot(-1);
+                }
             }
-            else
-            {
-                RevealWidget();
+            ApplyPriority();
+            if (!covered) updates?.ResumeOffer();
+            if (!covered && pinned && selected >= 0 && IsVisible) {
+                Reposition();
+                inspector.ShowActivated = false;
+                inspector.Show();
+                inspector.ShowActivated = true;
             }
+        }
+
+        // The saved choice must survive entering fullscreen and any settings changes.
+        void ApplyPriority()
+        {
+            Topmost = options.Top && !fullscreen;
+            inspector.Topmost = (pinned || options.Top) && !fullscreen;
+            ApplyDesktopLevel();
         }
 
         Rect WorkArea()
@@ -447,7 +533,7 @@ namespace QuotaRings
             page = "summary"; date = null; used = absolute = false;
             if (selected < 0) { inspector.Hide(); pinned = false; }
             Draw();
-            if (selected >= 0 && IsLoaded)
+            if (selected >= 0 && IsLoaded && IsVisible && !fullscreen)
             {
                 Reposition();
                 inspector.Topmost = pinned || Topmost;
@@ -493,7 +579,7 @@ namespace QuotaRings
             add("立即刷新", () => { Array.Clear(next, 0, 4); Tick(); }, false);
             add("最近使用的模型排在首位", () => { options.Follow = !options.Follow; SaveView(); Follow(); Draw(); }, options.Follow);
             menu.Items.Add(BubbleMenu());
-            add("保持置顶", () => { options.Top = Topmost = !Topmost; inspector.Topmost = pinned || Topmost; ApplyDesktopLevel(); SaveView(); }, options.Top);
+            add("保持置顶", () => { options.Top = !options.Top; ApplyPriority(); SaveView(); }, options.Top);
             add("靠近屏幕边缘自动吸附", ToggleSnap, SnapEnabled);
             menu.Items.Add(EdgeMenu());
             add("加宽四环", () => { FinishAnimation(); options.Compact = !options.Compact; MoveTo(docked,false); }, !options.Compact);
@@ -501,7 +587,7 @@ namespace QuotaRings
             menu.Items.Add(StartupMenuItem());
             menu.Items.Add(new Separator());
             add("检查更新…", () => updates?.Check(true), false);
-            add("退出 Quota Rings", Close, false);
+            add("退出 Quota Rings", ExitWidget, false);
             FluentTheme.StyleContextMenu(menu);
             popup = true;
             menu.Closed += delegate { popup = false; };

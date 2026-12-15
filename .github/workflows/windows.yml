@@ -19,7 +19,16 @@ jobs:
         with:
           node-version: 24
       - name: Compile WPF desktop and installer
-        run: ./Windows/build.ps1
+        shell: pwsh
+        run: |
+          . ./Windows/build.ps1
+          & $dotnetExe $compiler /nologo /noconfig /nostdlib /langversion:7.3 /target:exe /optimize+ /codepage:65001 /main:QuotaRings.LifecycleTest "/resource:$root\OpenAI-Blossom.svg,OpenAI-Blossom.svg" "/resource:$root\ModelRates.tsv,ModelRates.tsv" "/out:$build\Lifecycle.exe" $refs $src Tests/WindowsLifecycle.cs
+          if ($LASTEXITCODE -ne 0) { throw "Lifecycle test compilation failed" }
+      - name: Exercise tray, explicit exit, fullscreen and overlay restoration in WPF
+        shell: pwsh
+        run: |
+          $fixture = Start-Process .build/Lifecycle.exe -NoNewWindow -PassThru
+          if (!$fixture.WaitForExit(30000) -or $fixture.ExitCode -ne 0) { throw "WPF lifecycle test failed" }
       - name: Test model costs and completed turns in an isolated profile
         run: python Tests/windows-business.py
       - name: Check Windows and HarmonyOS encrypted exchange, caching and disconnect
@@ -65,7 +74,30 @@ jobs:
               Start-Sleep -Seconds 1
             }
             if (!$widget) { throw "Desktop window did not open" }
-            if (!$widget.CloseMainWindow() -or !$widget.WaitForExit(15000)) { throw "Desktop window did not close" }
+            $idBeforeClose = $widget.Id
+            if (!$widget.CloseMainWindow()) { throw "Could not post taskbar close" }
+            for ($i = 0; $i -lt 30; $i++) {
+              Start-Sleep -Milliseconds 150
+              $widget.Refresh()
+              if ($widget.HasExited) { throw "Taskbar close terminated background sync" }
+              if ($widget.MainWindowHandle -eq [IntPtr]::Zero) { break }
+            }
+            if ($widget.MainWindowHandle -ne [IntPtr]::Zero) { throw "Taskbar close did not hide the main window" }
+            $reopen = Start-Process $shortcut -PassThru
+            if ($reopen -and (!$reopen.WaitForExit(10000) -or $reopen.ExitCode -ne 0)) { throw "Shortcut did not signal existing instance" }
+            for ($i = 0; $i -lt 40; $i++) {
+              Start-Sleep -Milliseconds 150
+              $widget.Refresh()
+              if ($widget.MainWindowTitle -eq "Quota Rings") { break }
+            }
+            if ($widget.HasExited -or $widget.Id -ne $idBeforeClose -or $widget.MainWindowTitle -ne "Quota Rings") {
+              throw "Start menu failed to restore the running instance"
+            }
+            Write-Host "PASS $attempt taskbar close and same-process shortcut restore"
+            # Only this job's disposable installation. Clean exit is exercised in Lifecycle.exe.
+            if ($widget.Path -ne $target) { throw "Unexpected test process" }
+            $widget.Kill()
+            if (!$widget.WaitForExit(10000)) { throw "Test cleanup timed out" }
           }
       - name: Exercise the full signed Windows update with simulated releases
         shell: pwsh

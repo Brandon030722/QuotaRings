@@ -34,7 +34,8 @@ namespace QuotaRings
             {
                 bool names = Mode == BubbleMode.Title;
                 var delta = await Task.Run(() => conversations.Scan(names));
-                if (IsVisible) ApplyConversations(delta);
+                // Continue accounting while the user keeps the card in the tray.
+                if (!exiting) ApplyConversations(delta);
             }
             catch (Exception e) when (e is System.IO.IOException || e is ArgumentException || e is UnauthorizedAccessException ||
                 e is DllNotFoundException || e is EntryPointNotFoundException || e is NotSupportedException)
@@ -110,7 +111,9 @@ namespace QuotaRings
 
         void Enqueue(TurnDone item)
         {
-            if (!IsVisible || Mode == BubbleMode.Off) return;
+            if (!IsVisible || exiting || Mode == BubbleMode.Off) return;
+            if (!demo) CheckFullscreen();
+            if (fullscreen) return;
             if (pending.Count >= 20) pending.Dequeue();
             pending.Enqueue(item);
             if (current == null) NextBubble();
@@ -123,7 +126,7 @@ namespace QuotaRings
 
         void NextBubble()
         {
-            if (pending.Count == 0 || Mode == BubbleMode.Off || !IsVisible) { ClearBubbles(); return; }
+            if (pending.Count == 0 || Mode == BubbleMode.Off || !IsVisible || fullscreen || exiting) { ClearBubbles(); return; }
             if (bubble == null)
             {
                 bubble = new Window { WindowStyle=WindowStyle.None, AllowsTransparency=true, Background=Brushes.Transparent,

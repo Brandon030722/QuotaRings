@@ -20,8 +20,12 @@ namespace QuotaRings
         bool interactive, installing;
         static long Now => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
-        public UpdatePanel()
+        readonly Func<bool> deferOffer;
+        DesktopUpdate pending;
+
+        public UpdatePanel(Func<bool> deferOffer = null)
         {
+            this.deferOffer = deferOffer;
             try { reminders = Storage.Load("updates", new UpdateReminders()) ?? new UpdateReminders(); }
             catch { reminders = new UpdateReminders(); }
             timer.Tick += delegate { Schedule(); Check(false); };
@@ -47,6 +51,7 @@ namespace QuotaRings
         {
             timer.Stop();
             operation?.Cancel();
+            pending = null;
             offer = null;
             if (window != null && !installing) window.Close();
         }
@@ -64,6 +69,20 @@ namespace QuotaRings
             window?.Close();
         }
 
+        public void ResumeOffer()
+        {
+            if (pending == null || window != null || deferOffer?.Invoke() == true) return;
+            var release = pending;
+            pending = null;
+            ShowOffer(release);
+        }
+
+        void ShowOffer(DesktopUpdate release)
+        {
+            offer = release;
+            Draw("发现新版本 " + release.VersionName, "当前版本 " + DesktopUpdate.Current + "\n\n" + release.Notes, "offer");
+        }
+
         public async void Check(bool manual)
         {
             if (window != null) { if (manual) window.Activate(); return; }
@@ -71,6 +90,7 @@ namespace QuotaRings
                 if (manual) { interactive = true; Checking(); }
                 return;
             }
+            pending = null;
             interactive = manual;
             if (manual) Checking();
             var current = operation = new CancellationTokenSource();
@@ -84,8 +104,8 @@ namespace QuotaRings
                 }
                 else if (reminders.Show(release.VersionName, interactive, Now))
                 {
-                    offer = release;
-                    Draw("发现新版本 " + release.VersionName, "当前版本 " + DesktopUpdate.Current + "\n\n" + release.Notes, "offer");
+                    if (!interactive && deferOffer?.Invoke() == true) pending = release;
+                    else ShowOffer(release);
                 }
             }
             catch (Exception ex)

@@ -38,7 +38,20 @@ namespace QuotaRings
                     if (d>54) Check(end.W > end.H);
                 }
             }
-            Console.WriteLine("PASS Windows edge geometry, logical coordinates, four sides, motion, bypass: " + cases);
+            int edges = cases;
+            foreach (var monitor in new[] {new SnapRect(0,0,1920,1080), new SnapRect(-1440,-1120,1440,2560),
+                                           new SnapRect(1920,0,3840,2160)}) {
+                Check(Fullscreen.Covers(monitor,monitor));
+                Check(Fullscreen.Covers(new SnapRect(monitor.X+1, monitor.Y, monitor.W-2,monitor.H-1),monitor));
+                Check(Fullscreen.Covers(new SnapRect(monitor.X-12,monitor.Y-12,monitor.W+24,monitor.H+24),monitor));
+                Check(!Fullscreen.Covers(new SnapRect(monitor.X,monitor.Y+32,monitor.W,monitor.H-32),monitor));
+                Check(!Fullscreen.Covers(new SnapRect(monitor.X,monitor.Y,monitor.W,monitor.H-40),monitor));
+                Check(!Fullscreen.Covers(new SnapRect(monitor.X,monitor.Y,monitor.W-48,monitor.H),monitor));
+                Check(!Fullscreen.Covers(new SnapRect(monitor.Right,monitor.Y,monitor.W,monitor.H),monitor));
+                Check(!Fullscreen.Covers(new SnapRect(monitor.X,monitor.Y,0,0),monitor));
+            }
+            Console.WriteLine("PASS fullscreen, work area, title bar, scaling and multiple displays: " + (cases - edges));
+            Console.WriteLine("PASS Windows edge geometry, logical coordinates, four sides, motion, bypass: " + edges);
         }
     }
 }

@@ -15,7 +15,7 @@ using Map = System.Collections.Generic.Dictionary<string, object>;
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly: AssemblyTitle("Quota Rings")]
 [assembly: AssemblyProduct("Quota Rings")]
-[assembly: AssemblyVersion("1.6.10.0")]
+[assembly: AssemblyVersion("1.6.11.0")]
 [assembly: System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)]
 
 namespace QuotaRings
@@ -24,6 +24,7 @@ namespace QuotaRings
     {
         internal static readonly string Target = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Programs", "QuotaRings", "QuotaRings.exe");
+        const string RevealEvent = @"Local\QuotaRings.Widget.Reveal";
         static readonly string Shortcut = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Quota Rings.lnk");
 
         [STAThread]
@@ -41,12 +42,17 @@ namespace QuotaRings
                 {
                     bool acquired;
                     try { acquired = mutex.WaitOne(0); } catch (AbandonedMutexException) { acquired = true; }
+                    bool installed = String.Equals(Assembly.GetExecutingAssembly().Location, Target, StringComparison.OrdinalIgnoreCase);
                     if (!acquired)
                     {
-                        MessageBox.Show("Quota Rings 正在运行。升级前请右键圆环退出。");
+                        if (installed && EventWaitHandle.TryOpenExisting(RevealEvent, out var signal)) {
+                            using (signal) signal.Set();
+                            return 0;
+                        }
+                        MessageBox.Show("Quota Rings 正在运行。安装前请右键托盘图标，选择「退出 Quota Rings」。");
                         return 0;
                     }
-                    if (!String.Equals(Assembly.GetExecutingAssembly().Location, Target, StringComparison.OrdinalIgnoreCase))
+                    if (!installed)
                     {
                         Install();
                         mutex.ReleaseMutex();
@@ -59,7 +65,14 @@ namespace QuotaRings
                         var widget = new Widget(false, updated);
                         app.MainWindow = widget;
                         if (updated) widget.ContentRendered += delegate { UpdateInstaller.Confirm(args[1]); };
-                        return app.Run(widget);
+                        // Reopening the Start-menu shortcut restores the existing process.
+                        using (var reveal = new EventWaitHandle(false, EventResetMode.AutoReset, RevealEvent)) {
+                            var waiter = ThreadPool.RegisterWaitForSingleObject(reveal, (state, timedOut) => {
+                                app.Dispatcher.BeginInvoke(new Action(widget.RevealWidget));
+                            }, null, Timeout.Infinite, false);
+                            try { return app.Run(widget); }
+                            finally { waiter.Unregister(null); }
+                        }
                     }
                     finally { mutex.ReleaseMutex(); }
                 }
