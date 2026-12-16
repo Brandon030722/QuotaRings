@@ -1,3 +1,4 @@
 # Embedded files must be identical in the Windows and Mac bundles.
 ModelRates.tsv text eol=lf
 OpenAI-Blossom.svg text eol=lf
+Receipt/* text eol=lf

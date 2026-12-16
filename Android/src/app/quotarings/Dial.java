@@ -37,7 +37,7 @@ final class Dial {
             JSONObject ring = rings == null ? null : rings.optJSONObject(i);
             drawRing(canvas, 61 + i * 102, ring, now, offline);
         }
-        String status = "打开 Quota Rings 连接 Mac";
+        String status = "打开 Quota Rings 连接电脑";
         if (snapshot != null) {
             long sent = snapshot.optLong("sent");
             String when = new SimpleDateFormat(now - sent > 86400 ? "MM-dd HH:mm" : "HH:mm",

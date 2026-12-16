@@ -106,9 +106,37 @@ namespace QuotaRings
 
     static class LifecycleTest
     {
-        [STAThread]
-        public static int Main()
+        // The packaged resource comes from the distribution EXE, not this test's
+        // own resources. Exercise the .NET Framework serializer and HTTP handoff.
+        static int ServeReceipt()
         {
+            var file = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "QuotaRings-Windows.exe");
+            var installer = System.Reflection.Assembly.Load(File.ReadAllBytes(file));
+            using (var reader = new StreamReader(installer.GetManifestResourceStream("Receipt.html")))
+            {
+                var local = new Archive();
+                local.Days["2026-12-15"] = new DailyUsage { Requests = 1 };
+                var usage = local.Days["2026-12-16"] = new DailyUsage { Tokens = 15000, Requests = 1 };
+                usage.AddCall("sample", new UsageCall { Model = "gpt-5.4", Tokens = usage.Tokens,
+                    Bill = new UsageBill { Parts = new TokenParts { Input = 8000, Cached = 5000, Output = 2000 } } });
+                var gateway = new Archive();
+                var paid = gateway.Days["2026-12-16"] = new DailyUsage { Tokens = 9000, Requests = 1,
+                    Reported = new Money { Origin = Money.Charged, Currency = "USD", Value = 18.70 } };
+                paid.AddCall("other", new UsageCall { Model = "gemini-3-pro", Tokens = paid.Tokens,
+                    Bill = new UsageBill { Reported = paid.Reported } });
+                var json = ReceiptLedger.Snapshot(
+                    new[] { Profile.Builtin("codex"), new Profile { Name = "Demo", Series = "test" } },
+                    new[] { local, gateway }, new RateBook(), new DateTimeOffset(2026,12,16,19,40,0,TimeSpan.Zero),
+                    _ => new Archive());
+                return ReceiptPreview.Show(ReceiptPreview.Render(reader.ReadToEnd(), json),
+                    url => { Console.WriteLine(url); Console.Out.Flush(); }, TimeSpan.FromSeconds(35)) ? 0 : 1;
+            }
+        }
+
+        [STAThread]
+        public static int Main(string[] args)
+        {
+            if (args.Length == 1 && args[0] == "--receipt") return ServeReceipt();
             Storage.Folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
             var widget = new Widget(true);

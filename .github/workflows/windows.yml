@@ -29,6 +29,9 @@ jobs:
         run: |
           $fixture = Start-Process .build/Lifecycle.exe -NoNewWindow -PassThru
           if (!$fixture.WaitForExit(30000) -or $fixture.ExitCode -ne 0) { throw "WPF lifecycle test failed" }
+      - name: Render the packaged receipt from a one-time local URL in Edge or Chrome
+        timeout-minutes: 2
+        run: python Tests/windows-receipt.py
       - name: Test model costs and completed turns in an isolated profile
         run: python Tests/windows-business.py
       - name: Check Windows and HarmonyOS encrypted exchange, caching and disconnect
@@ -114,6 +117,7 @@ jobs:
           path: |
             .build/QuotaRings-Windows.exe
             .build/Windows-demo.png
+            .build/Windows-receipt.png
             .build/Windows-update.png
             .build/Windows-summary.png
             .build/Windows-daily.png

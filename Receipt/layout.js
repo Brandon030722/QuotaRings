@@ -93,10 +93,11 @@
       pages.push(page = {width:W, rows:[]})
       y = 22
       const title = (zh,en) => lang === 'en' ? en : zh
+      const brand = data.demo ? 'QUOTA RINGS · DEMO' : 'QUOTA RINGS'
       center(title('每日 AI 账单','DAILY AI RECEIPT'),lang === 'en'?24:28,750,38,
         {reverse:title('用量明细','TOKEN DETAILS'),spacing:lang === 'en'?0.5:1.6})
-      center(lang === 'both' ? 'DAILY AI RECEIPT · QUOTA RINGS' : 'QUOTA RINGS',10.6,600,19,
-        {reverse:lang === 'both'?'TOKEN DETAILS · QUOTA RINGS':'QUOTA RINGS',spacing:1.35,muted:true})
+      center(lang === 'both' ? 'DAILY AI RECEIPT · '+brand : brand,10.6,600,19,
+        {reverse:lang === 'both'?'TOKEN DETAILS · '+brand:brand,spacing:1.35,muted:true})
       y += 9
       const date = lang === 'zh' ? data.date.replace(/-(\d\d)-(\d\d)/,'年$1月$2日') : data.date
       pair(t('日期','Date'),date)

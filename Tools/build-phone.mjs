@@ -16,5 +16,5 @@ const bundled = await build({
 })
 const output = bundled.outputFiles[0].text
 if (/^(import|export) /m.test(output)) throw Error("The widget must be self-contained")
-const header = base.split("\n").slice(0, 2).join("\n") + "\n// Quota Rings Go\n"
+const header = base.split("\n").slice(0, 2).join("\n") + "\n// Quota Rings Go 1.6.12\n"
 writeFileSync(process.argv[2], header + "/* @noble/ciphers\n" + license + "*/\n" + output)

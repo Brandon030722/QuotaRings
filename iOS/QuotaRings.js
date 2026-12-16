@@ -1,6 +1,6 @@
 // Variables used by Scriptable.
 // icon-color: green; icon-glyph: battery-three-quarters;
-// Quota Rings — medium home-screen widget. Run in Scriptable for setup.
+// Quota Rings 1.6.12 — medium home-screen widget. Run in Scriptable for setup.
 const fm = FileManager.local()
 const cache = fm.joinPath(fm.documentsDirectory(), "QuotaRings-local.json")
 const sharedFolder = "QuotaRingsSync"

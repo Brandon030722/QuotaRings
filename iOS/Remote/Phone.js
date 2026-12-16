@@ -136,8 +136,8 @@ async function connect(link) {
 
 async function confirmPair(link) {
   const confirmation = new Alert()
-  confirmation.title = "连接这台 Mac？"
-  confirmation.message = "新版 Mac 每 5 分钟检查一次，读数变化时加密发送到 ntfy.sh，无变化时定期补发。小组件由 iOS 安排刷新。首次连接请保持两端窗口打开。"
+  confirmation.title = "连接这台电脑？"
+  confirmation.message = "电脑每 5 分钟检查一次，读数变化时加密发送到 ntfy.sh，无变化时定期补发。小组件由 iOS 安排刷新。首次连接请保持两端窗口打开。"
   confirmation.addAction("连接")
   confirmation.addCancelAction("取消")
   if (await confirmation.presentAlert() !== 0) return
@@ -147,7 +147,7 @@ async function confirmPair(link) {
   } catch (_) {
     const alert = new Alert()
     alert.title = "未能完成配对"
-    alert.message = "请确认两台设备可访问 ntfy.sh。等 Mac 显示已同步后重新扫码，或重新生成配对码。"
+    alert.message = "请确认两台设备可访问 ntfy.sh。等电脑显示已同步后重新扫码，或重新生成配对码。"
     alert.addAction("知道了")
     await alert.presentAlert()
     return
@@ -155,7 +155,7 @@ async function confirmPair(link) {
   Keychain.set(syncKey, result.pairing)
   if (fm.fileExists(refreshFile)) fm.remove(refreshFile)
   fm.writeString(localFile, JSON.stringify(result.first))
-  await showWidget(result.first.rings, "等待 Mac 读数", "")
+  await showWidget(result.first.rings, "等待电脑读数", "")
 }
 
 async function remoteMain() {
@@ -167,7 +167,7 @@ async function remoteMain() {
     menu.title = "Quota Rings Go"
     const saved = linked && savedSnapshot(Keychain.get(syncKey))
     menu.message = linked ? refreshSummary(saved)
-      : "请用 iPhone 相机扫描 Mac 上的配对二维码，然后点屏幕上的 Scriptable 链接。"
+      : "请用 iPhone 相机扫描电脑上的配对二维码，然后点屏幕上的 Scriptable 链接。"
     if (linked) menu.addAction("刷新并预览")
     menu.addAction("粘贴配对链接")
     menu.addAction("背景与磨砂")
@@ -176,19 +176,19 @@ async function remoteMain() {
     const action = await menu.presentSheet()
     if (action < 0) return
     if (action === (linked ? 2 : 1)) {
-      if (await editGlass()) await showWidget(saved ? saved.rings : noRings, linked ? "等待 Mac 更新" : "请扫描 Mac 上的配对码", "")
+      if (await editGlass()) await showWidget(saved ? saved.rings : noRings, linked ? "等待电脑更新" : "请扫描电脑上的配对码", "")
       return
     }
     if (linked && action === 3) {
       Keychain.remove(syncKey)
       if (fm.fileExists(localFile)) fm.remove(localFile)
       if (fm.fileExists(refreshFile)) fm.remove(refreshFile)
-      return await showWidget(noRings, "请扫描 Mac 上的配对码", "")
+      return await showWidget(noRings, "请扫描电脑上的配对码", "")
     }
     if (!linked || action === 1) {
       const form = new Alert()
       form.title = "配对链接"
-      form.addSecureTextField("粘贴 Mac 上复制的配对链接")
+      form.addSecureTextField("粘贴电脑上复制的配对链接")
       form.addAction("继续")
       form.addCancelAction("取消")
       if (await form.presentAlert() !== 0) return
@@ -196,7 +196,7 @@ async function remoteMain() {
       return await confirmPair(pairing)
     }
   }
-  if (!linked) return await showWidget(noRings, "请扫描 Mac 上的配对码", "")
+  if (!linked) return await showWidget(noRings, "请扫描电脑上的配对码", "")
   const pairing = Keychain.get(syncKey)
   const tapped = args.widgetAction?.id === "refresh"
   const automatic = config.runsInWidget && !tapped
@@ -212,7 +212,7 @@ async function remoteMain() {
   const warning = cached ? "离线缓存" : result === "storage" ? "缓存未保存" : ""
   const rings = data ? data.rings : noRings
   const shown = cached ? rings.map(r => ({ ...r, offline: true })) : rings
-  await showWidget(shown, "等待 Mac 更新", warning, true)
+  await showWidget(shown, "等待电脑更新", warning, true)
 }
 
 await remoteMain()

@@ -292,7 +292,7 @@ namespace QuotaRings
 
             if (platform == MobilePlatform.Android)
             {
-                AddStep("1", "安装 Android 版", "使用手机相机扫描下载码安装签名 APK（约 120 KB，支持 Android 9+）。");
+                AddStep("1", "安装 Android 版", "使用手机相机扫描下载码安装签名 APK（支持 Android 9+）。");
                 var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(28, -4, 0, 12) };
                 actions.Children.Add(PillButton(showingDownload ? "收起下载码" : "显示下载码", ToggleDownloadQr, primary: false, enabled: activeLink == null && !busy));
                 var dl = LinkButton("下载 APK", () => OpenUrl(AndroidApkUrl));

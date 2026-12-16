@@ -36,7 +36,7 @@ public final class ScanActivity extends Activity implements TextureView.SurfaceT
         surface.setSurfaceTextureListener(this);
         content.addView(surface);
         hint = new TextView(this);
-        hint.setText("将 Mac 配对码放在画面中央");
+        hint.setText("将电脑上的配对码放在画面中央");
         hint.setTextSize(17);
         hint.setTextColor(Color.WHITE);
         hint.setBackgroundColor(0xBF101418);

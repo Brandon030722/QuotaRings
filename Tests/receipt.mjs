@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {readFile, writeFile} from 'node:fs/promises'
 import {Script} from 'node:vm'
 import '../Receipt/layout.js'
+import {amount, source, codex, google, data} from './receipt-fixture.mjs'
 
 const {make, text, money, groupsOf, streak} = ReceiptLayout
 const html = await readFile('.build/Receipt.html','utf8')
@@ -11,31 +12,18 @@ assert(html.includes("default-src 'none'"))
 assert(!/(\ssrc=|<link\b|https?:\/\/|fetch\()/i.test(html))
 for (const [,code] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Script(code)
 
-// Synthetic activity, unrelated to any accounts or current price list.
-const date='2026-12-16'
-const amount=(value,origin='api',currency='USD')=>({origin,currency,value})
-const source=(name, lines, days) => {
-  const models=lines.map(([name, cost, requests])=>{
-    const parts={input:requests*268,output:requests*115,cached:requests*4452,written:0}
-    return {name,requests,priced:requests,amounts:[amount(cost)],splitCount:requests,
-      parts,tokens:parts.input+parts.output+parts.cached}
-  })
-  return {name,day:date,activeDays:Array.from({length:days},(_,i)=>new Date(Date.parse(date)-i*86400000).toISOString().slice(0,10)),
-    kind:'local',tokens:models.reduce((s,m)=>s+m.tokens,0),requests:models.reduce((s,m)=>s+m.requests,0),
-    amounts:[amount(lines.reduce((s,l)=>s+l[1],0))],models,partial:false,basis:'models'}
-}
-const codex=source('Codex',[['GPT-5.3-Codex',115.25,728],['GPT-5.2',36.5,268],['GPT-5 mini',7.66,115]],40)
-const claude=source('Claude Code',[['Claude Opus 4.6',38.62,282],['Claude Sonnet 4.5',25.01,207]],17)
-const google=source('Antigravity',[['Gemini 3 Pro',4.22,216],['Gemini 3 Flash',.66,149]],10)
-const data={date,time:'21:50',streak:40,sources:[codex,claude,google],storageError:false}
 if (process.argv.includes('--demo')) {
-  const json=JSON.stringify(data)
+  const json=JSON.stringify({...data,demo:true})
   await writeFile('.build/receipt/demo.json',json)
   await writeFile('.build/receipt/demo.html',html.replace('__QUOTA_RECEIPT_DATA__',Buffer.from(json).toString('base64')))
 }
 const [first]=make(data)
 const front=text(first,false), back=text(first,true)
 assert.equal(make(data).length,1)
+for (const side of [true,false]) {
+  assert.match(text(make({...data,demo:true})[0],side),/QUOTA RINGS · DEMO/)
+  assert(!text(first,side).includes('DEMO'))
+}
 assert.match(front,/每日 AI 账单[\s\S]*日期.*2026年12月16日[\s\S]*开具.*21:50/)
 assert.match(front,/\$227\.92\nAPI 估算/)
 assert.match(front,/连续使用.*40 天\n请求数.*1,965/)
@@ -51,7 +39,7 @@ assert.match(english,/Usage streak.*40 days\nRequests.*1,965/)
 assert(!/\p{Script=Han}/u.test(english))
 assert.match(text(make(data,'both')[0]),/连续使用 \/ Usage streak/)
 assert.equal(streak(data,[google]),10)
-assert.equal(streak(data,[{day:date,activeDays:[date,'2026-12-14']}]),1)
+assert.equal(streak(data,[{day:data.date,activeDays:[data.date,'2026-12-14']}]),1)
 const gateway={...codex,kind:'gateway',name:'Test gateway',amounts:[amount(12,'charged','CNY')],basis:'daily'}
 const mixed={...data,sources:[codex,gateway]}
 assert.equal(groupsOf(mixed.sources).length,2)

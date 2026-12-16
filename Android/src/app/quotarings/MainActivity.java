@@ -137,7 +137,7 @@ public final class MainActivity extends Activity {
         boolean offline = linked && record.optBoolean("offline");
         preview.setImageBitmap(new Dial(this).render(snapshot, offline));
         actions.removeAllViews();
-        status.setText(message.isEmpty() ? (linked ? (offline ? "离线缓存" : "已连接 Mac") : "等待连接") : message);
+        status.setText(message.isEmpty() ? (linked ? (offline ? "离线缓存" : "已连接电脑") : "等待连接") : message);
         if (linked) {
             action("立即刷新", true, view -> refresh(null, false));
             action("添加到桌面", false, view -> pin());
@@ -152,7 +152,7 @@ public final class MainActivity extends Activity {
                 row.addView(label(time, 14, MUTED, false));
                 add(actions, row, 12);
             }
-            add(actions, label("Mac 每 5 分钟检查，有变化时加密发送。Android 每 5 分钟请求刷新，系统可能延后执行。", 13, MUTED, false), 24);
+            add(actions, label("电脑每 5 分钟检查，有变化时加密发送。Android 每 5 分钟请求刷新，系统可能延后执行。", 13, MUTED, false), 24);
             action("断开这台手机", false, v -> new AlertDialog.Builder(this)
                     .setTitle("断开连接？").setMessage("将清除这台手机的配对和读数，其他设备可继续使用。")
                     .setNegativeButton("取消", null).setPositiveButton("断开", (d, i) -> {
@@ -166,8 +166,8 @@ public final class MainActivity extends Activity {
                     }).show());
             if (resumed) timer.postAtTime(autoRefresh, nextRefresh);
         } else {
-            add(actions, label("连接你的 Mac", 22, Color.WHITE, true), 20);
-            add(actions, label("右键 Mac 桌面四环，选择「连接手机…」，在 Android 页显示配对码。", 15, MUTED, false), 10);
+            add(actions, label("连接你的电脑", 22, Color.WHITE, true), 20);
+            add(actions, label("右键桌面四环，在 Mac 选「连接手机…」，在 Windows 选「连接手机同步…」，进入 Android 页显示配对码。", 15, MUTED, false), 10);
             action("扫描配对码", true, v -> startCamera());
             action("粘贴配对链接", false, v -> paste());
             add(actions, label("配对后可将四环添加到桌面。相机只在扫码时使用，二维码在本机识别。", 14, MUTED, false), 22);
@@ -204,7 +204,7 @@ public final class MainActivity extends Activity {
             // Keep the cached rings and the disconnect action available during a background read.
             busy = true;
         } else {
-            pending(link == null ? "正在刷新…" : "正在连接，请保持 Mac 配对窗口打开…");
+            pending(link == null ? "正在刷新…" : "正在连接，请保持电脑配对窗口打开…");
         }
         Sync.refresh(this, link, automatic ? Sync.COALESCE_MS : 0, (saved, result) -> {
             if (!disconnecting) show(saved, result);
@@ -240,7 +240,7 @@ public final class MainActivity extends Activity {
     private void paste() {
         EditText input = new EditText(this);
         input.setSingleLine(true);
-        input.setHint("Mac 上复制的私密链接");
+        input.setHint("电脑上复制的私密链接");
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         input.setSaveEnabled(false);
@@ -254,7 +254,7 @@ public final class MainActivity extends Activity {
     private void confirm(String text) {
         try {
             Relay link = new Relay(text == null ? "" : text);
-            new AlertDialog.Builder(this).setTitle("连接这台 Mac？")
+            new AlertDialog.Builder(this).setTitle("连接这台电脑？")
                     .setMessage("确认后通过 ntfy.sh 接收加密四环读数。中转可见网络地址、时间和随机频道名。")
                     .setNegativeButton("取消", null).setPositiveButton("连接", (d, i) -> refresh(link, false)).show();
         } catch (IllegalArgumentException invalid) {

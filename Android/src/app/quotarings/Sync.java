@@ -74,7 +74,7 @@ final class Sync {
                         saved = next;
                         if (incoming != null) RefreshJob.schedule(app);
                     }
-                    message = incoming == null ? "已获取最近一次读数" : "已连接这台 Mac";
+                    message = incoming == null ? "已获取最近一次读数" : "已连接这台电脑";
                 }
             } catch (Exception e) {
                 if (Thread.currentThread().isInterrupted()) return;
@@ -83,8 +83,8 @@ final class Sync {
                         try { vault.save(saved.put("offline", true).put("pollStarted", now)); } catch (Exception ignored) {}
                     }
                 }
-                message = incoming != null ? "配对未完成，请检查网络并在 Mac 重新显示配对码。"
-                        : "无法验证新读数，请检查 Mac 和网络。";
+                message = incoming != null ? "配对未完成，请检查网络并在电脑上重新显示配对码。"
+                        : "无法验证新读数，请检查电脑和网络。";
             }
             JSONObject state = saved;
             String result = message;
