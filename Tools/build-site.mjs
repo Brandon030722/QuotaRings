@@ -1,4 +1,5 @@
 // Run from the repository root after downloading the eight published release assets.
+import { addReceipt } from "./receipt-demo.mjs"
 import { createHash } from "node:crypto"
 import {
   lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync,
@@ -7,9 +8,9 @@ import {
 import { dirname, join, posix } from "node:path"
 
 const origin = "https://quota.youshu-archive.com"
-const tag = "v1.6.11"
+const tag = "v1.6.12"
 // Pin the verified release, including the exact file names and order in its manifest.
-const manifestHash = "e8ad272860b63ce82f1514c02e8f219216af525691e442381e3968e7ddc761a9"
+const manifestHash = "8622c6aefe8cab201b49785969b44d9485f493fdaa6a9c929ad70645d7bec36d"
 const downloads = [
   "QuotaRings-macOS.zip", "QuotaRings-macOS.zip.sig", "QuotaRings-Windows.exe", "QuotaRings-Windows.exe.sig",
   "QuotaRings-Android.apk", "QuotaRings-iOS.zip", "QuotaRingsGo.js",
@@ -93,6 +94,7 @@ if (!lstatSync(".build").isDirectory()) throw Error("Expected a local .build dir
 const files = new Map()
 addRelease(files)
 addWebsite(files)
+if (files.get("index.html")?.includes("/receipt.html")) addReceipt(files, tag)
 if (!files.get("index.html")?.length) throw Error("Missing Website/index.html")
 publish(files)
 console.log(`Built .build/site with ${files.size} files and verified downloads for ${tag}`)

@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
-const tag = "v1.6.11"
+const tag = "v1.6.12"
 const source = resolve(".build", tag)
 const tool = resolve("Tools/build-site.mjs")
 const root = mkdtempSync(join(tmpdir(), "quota-site-test-"))
@@ -57,14 +57,14 @@ try {
     assert.equal(asset.browser_download_url, `https://quota.youshu-archive.com/downloads/${tag}/${asset.name}`)
   }
   assert.equal(latest.assets.find(a => a.name.endsWith(".sig")).size, 64)
-  assert.match(read(release, "QuotaRings-Windows.exe.sig").toString(), /^1\.6\.11\n[A-Za-z0-9+/]{86}==\n$/)
+  assert.match(read(release, "QuotaRings-Windows.exe.sig").toString(), /^1\.6\.12\n[A-Za-z0-9+/]{86}==\n$/)
   // The Windows program and its detached signature must stay paired in this release.
-  assert.equal(sha256(read(release, "QuotaRings-Windows.exe")), "319c23446ed0fff0e587bb9615f0b1aed47f5d0be18628e1e42470856c6d28f8")
-  assert.equal(sha256(read(release, "QuotaRings-Windows.exe.sig")), "ed76b969665a26d7deebe36331eb6b205fd536bce4843f50f503eb002fe37c8d")
-  // Mobile assets are unchanged.
-  assert.equal(sha256(read(release, "QuotaRings-Android.apk")), "9506591bc38d330c7cf774cfa8b268ba36e5b176c03718c84a6c14672760574e")
-  assert.equal(sha256(read(release, "QuotaRings-iOS.zip")), "b673e8c4242512368aac672cec4e3b38a99a3faf859960cda1d02822e1d889ae")
-  assert.equal(sha256(read(release, "QuotaRingsGo.js")), "07c93a2002310fca638b95c4b62b81e62cd2425614d4f1b37b28d48741718e01")
+  assert.equal(sha256(read(release, "QuotaRings-Windows.exe")), "0f888fdd1537393ed899c8e06b5b67521b781a62e2f61492747d8fdd55126366")
+  assert.equal(sha256(read(release, "QuotaRings-Windows.exe.sig")), "2ec8da68ac20ce08f126f3fd2a036a8bdc6deb599768020532afec28a8e6401c")
+  // Pin the new APK, iPhone installation kit and matching standalone script.
+  assert.equal(sha256(read(release, "QuotaRings-Android.apk")), "99ba9c6cd60c511136e3fdb1aea27f6e2d114d5c39735c23d4d7233907de3a54")
+  assert.equal(sha256(read(release, "QuotaRings-iOS.zip")), "c880bf2d0ed34a239b5c5cfb557f344c796fda46401d364c452fb169b5d0c2c9")
+  assert.equal(sha256(read(release, "QuotaRingsGo.js")), "6d82bf667211d598aa817c95524152f8cbf30ca187c31463d4cdcce9392f07ab")
 
   writeFileSync(join(web, "index.html"), "replacement")
   const archive = join(release, names[0])

@@ -62,7 +62,7 @@ all('[data-guide]').forEach(button => button.addEventListener('click', () => {
 const readings = {
   codex:['Codex', '5 小时额度', '下次重置', '2 小时 18 分钟后', '每周剩余', '72%', '登录 Codex 并开始一次对话，桌面端会尝试读取本机可用的额度记录。'],
   gemini:['Gemini', 'Antigravity', '下次重置', '3 小时 40 分钟后', '模型组', 'Gemini', '同一组中的多个模型可能共用一份额度。打开桌面端详情，可以查看分组中的模型。'],
-  claude:['Claude Code', '5 小时额度', '下次重置', '1 小时 32 分钟后', '每周剩余', '48%', '在桌面端右键选择「连接 Claude Code 状态栏…」，重新启动 Claude Code 并开始对话。'],
+  claude:['Claude Code', '5 小时额度', '下次重置', '1 小时 32 分钟后', '每周剩余', '48%', '在桌面端右键打开「来源与额度」，连接 Claude Code 状态栏，重新启动 Claude Code 并开始对话。'],
   gateway:['API 网关', '每日额度', '今日已用', '270,000 Token', '今日调用', '42 次', '在桌面端选择自定义网关，查看每个模型的 Token 用量和调用次数。']
 }
 const demoPrices = {
@@ -146,14 +146,15 @@ showDay(6)
 
 const tasks = {
   codex:['整理周报', 'gpt-5.4'],
-  gemini:['生成页面配色', 'Gemini'],
-  claude:['检查改动', 'Claude Code'],
+  gemini:['生成页面配色', 'Gemini 3 Pro'],
+  claude:['检查改动', 'Claude Opus 4.6'],
   gateway:['核对库存清单', 'Nova']
 }
 const taskSlide = select('.tasks')
 const taskStage = select('.task-stage')
 const taskBubble = select('.task-bubble')
 const privacy = select('.task-toggle')
+const cover = select('.cover-toggle')
 const rings = select('.demo .glass').cloneNode(true)
 rings.setAttribute('aria-label','选择模拟任务的来源')
 taskStage.append(rings)
@@ -171,6 +172,11 @@ function positionBubble() {
   const width = taskBubble.offsetWidth
   if (!width) return
   const button = taskButtons.find(b => b.dataset.ring === activeTask)
+  if (taskSlide.classList.contains('covered')) {
+    const inset = taskSlide.getBoundingClientRect().left - taskStage.getBoundingClientRect().left
+    taskBubble.style.left = inset + 14 + 'px'
+    return
+  }
   const center = button.offsetLeft + button.offsetWidth / 2
   const left = Math.min(Math.max(0, center - width / 2), taskStage.clientWidth - width)
   taskBubble.style.left = left + 'px'
@@ -189,17 +195,27 @@ function showTask(key) {
   for (const button of taskButtons) button.setAttribute('aria-pressed', String(button.dataset.ring === key))
   positionBubble()
   if (taskBubble.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    taskBubble.animate([{opacity:0, transform:'translateY(5px)'}, {opacity:1, transform:'none'}], {duration:220})
+    for (const animation of taskBubble.getAnimations()) animation.cancel()
+    const covered = taskSlide.classList.contains('covered')
+    taskBubble.animate([{opacity:0, transform:covered?'translateX(-110%)':'translateY(5px)'}, {opacity:1, transform:'none'}],
+      {duration:covered?370:220,easing:'cubic-bezier(.22,.75,.19,1)'})
   }
 }
+cover.addEventListener('click', () => {
+  cover.setAttribute('aria-pressed',String(taskSlide.classList.toggle('covered')))
+  showTask(activeTask)
+})
 privacy.addEventListener('click', () => {
   hideTitle = !hideTitle
   privacy.setAttribute('aria-pressed', String(hideTitle))
   showTask(activeTask)
 })
 showTask(activeTask)
-if (typeof ResizeObserver === 'function') new ResizeObserver(positionBubble).observe(taskStage)
-else window.addEventListener('resize', positionBubble)
+if (typeof ResizeObserver === 'function') {
+  const observer = new ResizeObserver(positionBubble)
+  observer.observe(taskStage)
+  observer.observe(taskSlide)
+} else window.addEventListener('resize', positionBubble)
 
 
 // A small desktop using only the same four example readings as the hero.

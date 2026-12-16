@@ -1,0 +1,17 @@
+/* Full-page browser sample. The native preview has its own window chrome. */
+.sample-bar{position:fixed;inset:12px 24px auto;display:flex;align-items:center;justify-content:space-between;z-index:3;height:42px;font-weight:550;pointer-events:none;text-shadow:0 1px 5px #1e25386e}
+.sample-bar a{display:flex;align-items:center;gap:5px;min-height:36px;text-decoration:none;color:inherit;pointer-events:auto;font-size:16px;letter-spacing:-.03em}
+.sample-bar a:hover{opacity:.8}
+.sample-bar span{font-size:12px;letter-spacing:.055em}
+@media(max-width:730px){
+  .sample-bar{inset:4px 18px auto 12px;height:34px}
+  .sample-bar a{font-size:14px;gap:1px}
+  .sample-bar span{font-size:11px}
+  header{top:44px}
+  #desk{top:32px}
+}
+@media(pointer:coarse){
+  #sheet>div{touch-action:pan-y pinch-zoom!important}
+  body:has(#scale[aria-pressed=true]) #sheet>div{touch-action:pan-x pan-y pinch-zoom!important}
+}
+@media print {.sample-bar{display:none}}
