@@ -383,6 +383,35 @@ enum DesktopChecks {
         let second = BubblePlacement(host:host.offsetBy(dx:10,dy:-360),anchor:293,screen:screen,avoiding:nil,width:242)
         precondition(second.above && screen.contains(second.rect))
 
+        for area in [screen, CGRect(x: 1530, y: -860, width: 912, height: 853),
+                     CGRect(x: 60, y: 1000, width: 310, height: 100)] {
+            let toast = BubblePlacement(leftOf: area, width: 350)
+            precondition(toast.detached && toast.pointer == nil && toast.side == nil)
+            precondition(area.contains(toast.rect) && toast.rect.minX == area.minX + 14)
+            precondition(abs(toast.rect.midY - area.midY) <= 0.5)
+        }
+        let ring = CGPoint(x: -1060, y: 1045)
+        let cover: [String: Any] = [kCGWindowNumber as String: 44, kCGWindowLayer as String: 0, kCGWindowBounds as String:
+            CGRect(x: -1100, y: -180, width: 80, height: 100).dictionaryRepresentation]
+        let card = [kCGWindowNumber as String: 8]
+        func route(_ point: CGPoint?, _ props: [String: Any] = [:], behind: Bool = false) -> BubbleVisibility {
+            let obstacle = cover.merging(props) { _, value in value }
+            return BubbleVisibility.route(point: point, primaryTop: 920,
+                displays: [CGRect(x: -1300, y: 880, width: 1300, height: 740)],
+                windows: behind ? [card, obstacle] : [obstacle, card], host: 8, bubble: 12)
+        }
+        precondition(route(ring) == .left && route(nil) == .left)
+        precondition(route(CGPoint(x: -961, y: 1045)) == .attached && route(ring, behind: true) == .attached)
+        precondition(route(ring, [kCGWindowNumber as String: 12]) == .attached)
+        precondition(route(ring, [kCGWindowAlpha as String: 0.0]) == .attached)
+        for systemLayer in [21, 102] { precondition(route(ring, [kCGWindowLayer as String: systemLayer]) == .attached) }
+        precondition(route(ring, [kCGWindowIsOnscreen as String: false]) == .attached)
+        let full = CGRect(x: -1300, y: -700, width: 1300, height: 740)
+        precondition(route(ring, [kCGWindowBounds as String: full.dictionaryRepresentation]) == .quiet)
+        precondition(route(nil, [kCGWindowBounds as String: full.insetBy(dx: 1, dy: 1).dictionaryRepresentation]) == .quiet)
+        precondition(route(ring, [kCGWindowBounds as String: full.insetBy(dx: 0, dy: 24).dictionaryRepresentation]) == .left)
+        precondition(route(ring, [kCGWindowBounds as String: full.offsetBy(dx: 1300, dy: 0).dictionaryRepresentation]) == .attached)
+
         // A single outer contour leaves the neck filled but free of any stroke.
         for above in [true, false] {
             for width: CGFloat in [198, 325, 350] {

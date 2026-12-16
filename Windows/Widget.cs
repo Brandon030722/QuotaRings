@@ -459,6 +459,7 @@ namespace QuotaRings
         {
             if (!IsVisible || exiting || tracking || WindowState == WindowState.Minimized) return;
             SetFullscreen(screenGuard.Over(new WindowInteropHelper(this).Handle));
+            CheckActiveBubble();
         }
 
         void SetFullscreen(bool covered)
@@ -491,13 +492,14 @@ namespace QuotaRings
             ApplyDesktopLevel();
         }
 
-        Rect WorkArea()
+        Rect WorkArea(bool atPointer = false)
         {
             var area = SystemParameters.WorkArea;
             var source = PresentationSource.FromVisual(this);
             if (source?.CompositionTarget != null)
             {
-                var screen = System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+                var screen = atPointer ? System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position)
+                                       : System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle);
                 var work = screen.WorkingArea;
                 var scale = source.CompositionTarget.TransformFromDevice;
                 area = new Rect(scale.Transform(new Point(work.Left, work.Top)), scale.Transform(new Point(work.Right, work.Bottom)));

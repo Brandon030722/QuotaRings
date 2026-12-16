@@ -32,6 +32,14 @@ namespace QuotaRings
             var monitor = DisplayForTest(handle,2);
             SetWindowPos(handle,IntPtr.Zero,screen.Left,screen.Top,screen.Width,screen.Height,0x14);
             Expect(Fullscreen.CoversMonitor(handle,monitor),"borderless monitor coverage");
+            // Visibility is sampled from the top-level window at the model center.
+            Expect(!Fullscreen.RingExposed(new WindowInteropHelper(this).Handle,-100000,-100000),"off-screen point");
+            ShowBubble(BubbleRoute.Left);
+            var work = WorkArea(atPointer:true);
+            Expect(detachedArea.HasValue && bubble.Height == 56 && Math.Abs(bubble.Left-work.Left-14) < 1 &&
+                Math.Abs(bubble.Top+28-work.Top-work.Height/2) < 1 && bubbleTimer.Interval.TotalSeconds == 3,
+                "short, centered, detached notification");
+            Expect(!bubble.IsActive && !bubble.IsHitTestVisible,"detached notification is passive");
             SetFullscreen(true);
             Expect(options.Top && !Topmost && !inspector.IsVisible && !bubble.IsVisible,"yield overlays");
             Enqueue(completion);
@@ -47,9 +55,13 @@ namespace QuotaRings
             SetFullscreen(true);
             SetFullscreen(false);
             Expect(!Topmost,"do not enable topmost");
+            Enqueue(new TurnDone("unlisted","demo","test",DateTimeOffset.Now,"2"));
+            Expect(detachedArea.HasValue && bubble.IsVisible && bubble.Topmost && !Topmost,"missing source and independent level");
             Close();
             await Dispatcher.InvokeAsync(() => {}, DispatcherPriority.ApplicationIdle);
-            Expect(!IsVisible && tray.Visible && !exiting,"close to tray");
+            Expect(!IsVisible && tray.Visible && !exiting && !bubble.IsVisible,"close to tray");
+            Enqueue(completion);
+            Expect(!bubble.IsVisible && pending.Count == 0,"manual hide stays quiet");
             var delta = new ConversationChanges();
             delta.Record("codex","demo",DateTimeOffset.Now,"sample",new TokenParts {Input=7,Output=5});
             ApplyConversations(delta);

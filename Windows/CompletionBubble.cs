@@ -25,6 +25,8 @@ namespace QuotaRings
         long nextScan;
         Window bubble;
         TurnDone current;
+        Rect? detachedArea;
+        bool fading;
         BubbleMode Mode => options.Bubbles == "off" ? BubbleMode.Off : options.Bubbles == "model" ? BubbleMode.Model : BubbleMode.Title;
 
         async void ScanConversations()
@@ -101,10 +103,13 @@ namespace QuotaRings
             pending.Clear();
             bubbleTimer.Stop();
             current = null;
+            detachedArea = null;
+            fading = false;
             if (bubble != null)
             {
                 bubble.BeginAnimation(OpacityProperty,null);
                 bubble.Hide();
+                bubble.Topmost = false;
                 bubble.Content = null;
             }
         }
@@ -113,7 +118,7 @@ namespace QuotaRings
         {
             if (!IsVisible || exiting || Mode == BubbleMode.Off) return;
             if (!demo) CheckFullscreen();
-            if (fullscreen) return;
+            if (fullscreen || trayPending || (!demo && Fullscreen.ForegroundIsFullscreen())) return;
             if (pending.Count >= 20) pending.Dequeue();
             pending.Enqueue(item);
             if (current == null) NextBubble();
@@ -131,7 +136,7 @@ namespace QuotaRings
             {
                 bubble = new Window { WindowStyle=WindowStyle.None, AllowsTransparency=true, Background=Brushes.Transparent,
                     ShowInTaskbar=false, ShowActivated=false, Focusable=false, IsHitTestVisible=false, ResizeMode=ResizeMode.NoResize,
-                    Height=62, Owner=this, Topmost=true, Title="Quota Rings · 任务完成",
+                    Height=62, Owner=this, ClipToBounds=true, Title="Quota Rings · 任务完成",
                     FontFamily=new FontFamily("Segoe UI, Microsoft YaHei UI") };
                 bubble.SourceInitialized += delegate {
                     var handle = new WindowInteropHelper(bubble).Handle;
@@ -141,6 +146,8 @@ namespace QuotaRings
                 bubbleTimer.Tick += delegate {
                     bubbleTimer.Stop();
                     if (!SystemParameters.ClientAreaAnimation) { NextBubble(); return; }
+                    fading = true;
+                    SlideEdge(false);
                     var exiting = current;
                     var fade = new DoubleAnimation(1,0,TimeSpan.FromMilliseconds(200));
                     fade.Completed += delegate { if (current == exiting) NextBubble(); };
@@ -148,14 +155,65 @@ namespace QuotaRings
                 };
             }
             current = pending.Dequeue();
+            fading = false;
+            detachedArea = null;
+            ShowBubble(CurrentRoute());
+        }
+
+        int BubbleSlot() => Array.FindIndex(slots,p => p != null &&
+            (p.Icon() == current.Source || (!p.Local && Storage.Key(p) == current.Source)));
+
+        BubbleRoute CurrentRoute()
+        {
+            bool silent = fullscreen || (!demo && Fullscreen.ForegroundIsFullscreen());
+            int slot = BubbleSlot();
+            bool exposed = slot >= 0;
+            if (exposed && !demo && !silent && !detachedArea.HasValue)
+            {
+                int column = Array.IndexOf(order,slot);
+                Point hit = PointToScreen(new Point(EdgeSnap.Mix(Center(column),Width/2,portrait),
+                    EdgeSnap.Mix(options.Compact ? 41.3 : 51.5,RowCenter(column),portrait)));
+                exposed = Fullscreen.RingExposed(new WindowInteropHelper(this).Handle,hit.X,hit.Y);
+            }
+            return BubblePlacement.Route(IsVisible && !trayPending && !exiting,silent,exposed,detachedArea.HasValue);
+        }
+
+        void CheckActiveBubble()
+        {
+            if (current == null || fading) return;
+            var route = CurrentRoute();
+            if (route == BubbleRoute.Silent || (route == BubbleRoute.Left && !detachedArea.HasValue)) ShowBubble(route);
+        }
+
+        void ShowBubble(BubbleRoute route)
+        {
+            if (route == BubbleRoute.Silent) { ClearBubbles(); return; }
+            bubbleTimer.Stop();
+            bool detached = route == BubbleRoute.Left;
+            if (detached) detachedArea = WorkArea(atPointer:true);
             PositionBubble();
             bubble.BeginAnimation(OpacityProperty,null);
             bubble.Opacity = 1;
             bubble.Show();
             if (!demo && SystemParameters.ClientAreaAnimation)
-                bubble.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(160)));
-            bubbleTimer.Interval = TimeSpan.FromSeconds(pending.Count == 0 ? 4.2 : 3);
+            {
+                SlideEdge(true);
+                bubble.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(detached ? 260 : 160)));
+            }
+            bubbleTimer.Interval = TimeSpan.FromSeconds(detached || pending.Count > 0 ? 3 : 4.2);
             bubbleTimer.Start();
+        }
+
+        void SlideEdge(bool entering)
+        {
+            if (!detachedArea.HasValue || !(bubble.Content is Canvas canvas)) return;
+            var slide = new TranslateTransform();
+            canvas.RenderTransform = slide;
+            slide.BeginAnimation(TranslateTransform.XProperty,new DoubleAnimation(
+                entering ? -bubble.Width : 0, entering ? 0 : -bubble.Width,
+                TimeSpan.FromMilliseconds(entering ? 260 : 200)) {
+                    EasingFunction = new CubicEase { EasingMode = entering ? EasingMode.EaseOut : EasingMode.EaseIn }
+                });
         }
 
         // One closed contour keeps the outline out of the joint between the body and the tip.
@@ -209,8 +267,10 @@ namespace QuotaRings
         void PositionBubble()
         {
             if (current == null || bubble == null || !IsLoaded) return;
-            var area = WorkArea();
-            var slot = Array.FindIndex(slots,p => p != null && (p.Icon() == current.Source || (!p.Local && Storage.Key(p) == current.Source)));
+            bool detached = detachedArea.HasValue;
+            bubble.Topmost = detached || Topmost;
+            var area = detachedArea ?? WorkArea();
+            var slot = BubbleSlot();
             var x = Left + (slot >= 0 ? Center(Array.IndexOf(order,slot)) : Width / 2);
             var line = BubbleHeading(current, Mode, bubble.FontFamily);
             string provider = slot >= 0 ? slots[slot].Name : current.Source.Length > 20 ? "自定义网关" : Profile.Builtin(current.Source).Name;
@@ -224,8 +284,15 @@ namespace QuotaRings
             bubble.Height = Vertical ? 64 : 62;
             bool above = Top-bubble.Height-3 >= area.Top+6;
             bool left = FrameNow.MidX < area.Left+area.Width/2;
-            StreamGeometry outline;
-            if (Vertical) {
+            Geometry outline;
+            if (detached) {
+                var frame = BubblePlacement.AtLeft(BoundsOf(area),bodyWidth);
+                bubble.Left = frame.X;
+                bubble.Top = frame.Y;
+                bubble.Width = bodyWidth = frame.W;
+                bubble.Height = frame.H;
+                outline = new RectangleGeometry(new Rect(.5,.5,frame.W-1,frame.H-1),18,18);
+            } else if (Vertical) {
                 double y = Top + (slot < 0 ? Height/2 : RowCenter(Array.IndexOf(order,slot)));
                 double sideX = left ? Left+Width+3 : Left-bubble.Width-3;
                 double top = Math.Max(area.Top+6,Math.Min(y-32,area.Bottom-70));
@@ -270,7 +337,7 @@ namespace QuotaRings
             body.Children.Add(line);
             body.Children.Add(caption);
             row.Children.Add(body);
-            Place(canvas, row, Vertical && left ? 21 : 14, Vertical ? 4.5 : above ? 0 : 7);
+            Place(canvas, row, !detached && Vertical && left ? 21 : 14, detached ? 1 : Vertical ? 4.5 : above ? 0 : 7);
             bubble.Content = canvas;
         }
     }

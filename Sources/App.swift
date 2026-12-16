@@ -17,7 +17,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var current: [Source] = []
     private lazy var bubbles = CompletionBubble(host: panel, locate: { [weak self] source in
         guard let self, let index = self.current.firstIndex(of: source) else { return nil }
-        return self.anchor(index)
+        return self.card.ringCenter(index)
     }, avoiding: { [weak self] in self?.inspector.visibleFrame })
     private var sources: [Source] {
         let stored = defaults.stringArray(forKey: "slots")?.compactMap(Source.init(rawValue:)) ?? []

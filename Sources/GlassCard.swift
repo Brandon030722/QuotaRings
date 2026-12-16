@@ -52,10 +52,15 @@ final class GlassCard: NSView, NSViewToolTipOwner {
         }
     }
     var vertical: Bool { portrait >= 0.5 }
-    func ringAnchor(_ index: Int) -> CGFloat {
+    // In points from the material’s top left, including an in-progress edge fold.
+    func ringCenter(_ index: Int) -> CGPoint {
         let point = style.ring(index, progress: portrait)
         let size = style.footprint(portrait)
-        return vertical ? point.y * bounds.height / size.height : point.x * bounds.width / size.width
+        return CGPoint(x: point.x * bounds.width / size.width, y: point.y * bounds.height / size.height)
+    }
+    func ringAnchor(_ index: Int) -> CGFloat {
+        let center = ringCenter(index)
+        return vertical ? center.y : center.x
     }
     var selected: Int? { didSet { drawing.selected = selected } }
     var desktopDimmed: Bool {

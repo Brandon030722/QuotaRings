@@ -14,7 +14,7 @@ import AppKit
     lazy var history = QuotaHistory(file: temp.appendingPathComponent("test.sqlite"))
     lazy var bubbles = CompletionBubble(host: window, locate: { [weak self] s in
         guard let self, let index = self.sources.firstIndex(of: s) else { return nil }
-        return self.card.ringAnchor(index)
+        return self.card.ringCenter(index)
     }, avoiding: { [weak self] in self?.inspector.visibleFrame })
 
     static func main() {
@@ -88,13 +88,114 @@ import AppKit
         }
         bubbles.preview = { TurnDone(.codex,"gpt-5.4","示例 · 整理今日用量",Date(),UUID().uuidString) }
         window.orderFrontRegardless()
-        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--edge-check" {
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--bubble-check" {
+            card.dock.avoidWidgets = false
+            Task { await self.checkBubbles(output: URL(fileURLWithPath: CommandLine.arguments[2])) }
+        } else if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--edge-check" {
             card.dock.avoidWidgets = false // Existing edge fixtures run independently of the user's layout.
             Task { await self.checkEdges(output:URL(fileURLWithPath:CommandLine.arguments[2])) }
         } else if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--widget-check" {
             Task { await self.checkWidgets(output:URL(fileURLWithPath:CommandLine.arguments[2])) }
         } else { NSApp.activate(ignoringOtherApps:true) }
     }
+    // Use real nonactivating windows for the cover, and save only synthetic bubble content.
+    func checkBubbles(output: URL) async {
+        func wait(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        func show(_ source: Source) {
+            bubbles.enqueue(TurnDone(source, "Demo", "示例 · 整理今日用量", Date(), UUID().uuidString))
+        }
+        func find() -> NSWindow? {
+            NSApp.windows.first { $0.isVisible && $0.title.hasSuffix("任务完成") }
+        }
+        func verify(_ edge: Bool, _ screen: NSScreen, _ name: String) {
+            guard let alert = find(), let view = alert.contentView else { fatalError(name + ": no notification") }
+            precondition(!alert.isKeyWindow && alert.ignoresMouseEvents && alert.alphaValue > 0.98)
+            if edge {
+                let active = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? screen
+                let area = active.visibleFrame
+                precondition(alert.frame.height == 56 && abs(alert.frame.minX - area.minX - 14) < 1, name)
+                precondition(area.contains(alert.frame) && abs(alert.frame.midY - area.midY) < 1, name)
+            } else {
+                precondition(alert.level == window.level && alert.frame.height == 62 && alert.screen == screen, name)
+                precondition(!alert.frame.intersects(window.frame), name)
+            }
+            view.layoutSubtreeIfNeeded()
+            let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            try! bitmap.representation(using: .png, properties: [:])!.write(to: output.appendingPathComponent(name + ".png"))
+        }
+
+        let cover = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        cover.hidesOnDeactivate = false
+        cover.backgroundColor = .darkGray
+        cover.level = .floating
+        for (i, screen) in NSScreen.screens.enumerated() {
+            let area = screen.visibleFrame
+            window.setFrameOrigin(CGPoint(x: area.midX - 172, y: area.midY - 82))
+            window.orderFrontRegardless()
+            await wait(240)
+            let frame = window.frame
+            cover.setFrame(CGRect(x: frame.minX, y: frame.minY, width: 96, height: frame.height), display: true)
+            cover.orderFrontRegardless()
+            await wait(180)
+            show(.claude)
+            await wait(360)
+            verify(false, screen, "attached-\(i)")
+            cover.setFrame(frame, display: true)
+            await wait(730)
+            verify(true, screen, "moved-\(i)")
+            bubbles.clear()
+            show(.codex)
+            await wait(360)
+            verify(true, screen, "covered-\(i)")
+            bubbles.clear()
+            cover.setFrame(CGRect(x: frame.minX, y: frame.minY, width: 96, height: frame.height), display: true)
+            await wait(160)
+            show(.codex)
+            await wait(360)
+            verify(true, screen, "partial-\(i)")
+            cover.orderOut(nil)
+            await wait(180)
+            verify(true, screen, "stable-\(i)")
+            bubbles.clear()
+            show(.claude)
+            await wait(350)
+            verify(false, screen, "restored-\(i)")
+            // An almost transparent non-interactive test panel exercises the
+            // borderless full-screen geometry without switching anyone's Space.
+            cover.ignoresMouseEvents = true
+            cover.alphaValue = 0.07
+            cover.setFrame(screen.frame, display: true)
+            cover.orderFrontRegardless()
+            await wait(370)
+            precondition(find() == nil, "dismiss already visible notification on full screen")
+            show(.codex)
+            precondition(find() == nil, "do not enqueue in full screen")
+            cover.orderOut(nil)
+            cover.alphaValue = 1
+            await wait(260)
+            precondition(find() == nil, "no full-screen backlog")
+            bubbles.clear()
+            window.orderOut(nil)
+            show(.codex)
+            precondition(find() == nil)
+            print("PASS screen \(i) · exposed, partial cover, covered while open, full cover, restored, fullscreen suppression, hidden")
+        }
+        window.orderFrontRegardless()
+        await wait(220)
+        show(.deepseek)
+        await wait(380)
+        verify(true, window.screen!, "missing")
+        show(.codex)
+        await wait(3160)
+        verify(false, window.screen!, "queue")
+        bubbles.clear()
+        await wait(300)
+        precondition(find() == nil)
+        print("PASS · unlisted source, timed dismissal, queue re-evaluation, no focus or click capture")
+        quit()
+    }
+
     // Send local mouse events to the actual view. Never synthesize system input or
     // capture another window. Only the synthetic ring panel is saved for inspection.
     func checkWidgets(output: URL) async {

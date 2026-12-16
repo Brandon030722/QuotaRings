@@ -51,6 +51,26 @@ namespace QuotaRings
                 Check(!Fullscreen.Covers(new SnapRect(monitor.X,monitor.Y,0,0),monitor));
             }
             Console.WriteLine("PASS fullscreen, work area, title bar, scaling and multiple displays: " + (cases - edges));
+            int before = cases;
+            foreach (bool showing in new[] {true,false})
+            foreach (bool full in new[] {true,false})
+            foreach (bool visible in new[] {true,false})
+            foreach (bool detached in new[] {true,false})
+            {
+                var result = BubblePlacement.Route(showing,full,visible,detached);
+                if (!showing || full) Check(result == BubbleRoute.Silent);
+                else if (detached || !visible) Check(result == BubbleRoute.Left);
+                else Check(result == BubbleRoute.Attached);
+            }
+            foreach (var area in new[] {new SnapRect(0,0,1920,1040),new SnapRect(-1440,-1120,1440,2520),
+                                        new SnapRect(40,20,310,721),new SnapRect(1200,-760,1400,920)})
+            foreach (var width in new[] {198, 324, 350}) {
+                var toast = BubblePlacement.AtLeft(area,width);
+                Check(toast.X == area.X+14 && toast.Right <= area.Right-14);
+                Check(Math.Abs(toast.MidY-area.MidY) <= .5 && toast.H == 56);
+                Check(toast.W == Math.Min(width,area.W-28));
+            }
+            Console.WriteLine("PASS bubble routing, partial cover, full screen, tray, multiple monitors: " + (cases-before));
             Console.WriteLine("PASS Windows edge geometry, logical coordinates, four sides, motion, bypass: " + edges);
         }
     }

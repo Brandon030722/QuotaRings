@@ -4,6 +4,22 @@ using System.Text;
 
 namespace QuotaRings
 {
+    enum BubbleRoute { Silent, Attached, Left }
+
+    static class BubblePlacement
+    {
+        internal static BubbleRoute Route(bool visible, bool fullscreen, bool ringExposed, bool alreadyDetached)
+        {
+            if (!visible || fullscreen) return BubbleRoute.Silent;
+            return ringExposed && !alreadyDetached ? BubbleRoute.Attached : BubbleRoute.Left;
+        }
+
+        internal static SnapRect AtLeft(SnapRect work, double width)
+        {
+            return new SnapRect(work.X+14, Math.Round(work.MidY-28), Math.Min(width,Math.Max(1,work.W-28)),56);
+        }
+    }
+
     // Win32 client and monitor coordinates, never WPF logical widths or the work area.
     // Keep only the covering HWND so a video can continue on one display while
     // the user works on another. Do not inspect window titles or capture content.
@@ -28,6 +44,22 @@ namespace QuotaRings
 
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
+        [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+        [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
+
+        internal static bool RingExposed(IntPtr widget, double x, double y)
+        {
+            var top = WindowFromPoint(new Point { X=(int)Math.Round(x), Y=(int)Math.Round(y) });
+            const uint root = 2;
+            return top != IntPtr.Zero && (top == widget || GetAncestor(top,root) == widget);
+        }
+
+        // Also stay quiet when the active full-screen app is on another monitor.
+        internal static bool ForegroundIsFullscreen()
+        {
+            var front = GetForegroundWindow();
+            return front != IntPtr.Zero && CoversMonitor(front,MonitorFromWindow(front,0));
+        }
         [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
         [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
