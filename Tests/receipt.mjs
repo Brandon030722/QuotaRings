@@ -40,12 +40,31 @@ assert(!/\p{Script=Han}/u.test(english))
 assert.match(text(make(data,'both')[0]),/连续使用 \/ Usage streak/)
 assert.equal(streak(data,[google]),10)
 assert.equal(streak(data,[{day:data.date,activeDays:[data.date,'2026-12-14']}]),1)
-const gateway={...codex,kind:'gateway',name:'Test gateway',amounts:[amount(12,'charged','CNY')],basis:'daily'}
+const gateway={...codex,tokens:9921,kind:'gateway',name:'Test gateway',amounts:[amount(12,'charged','CNY')],basis:'daily'}
 const mixed={...data,sources:[codex,gateway]}
 assert.equal(groupsOf(mixed.sources).length,2)
 const printed=text(make(mixed)[0])
-assert.match(printed,/¥12\.00\n网关 · 实际扣费/)
-assert.match(printed,/本机 · API 估算.*\$159\.41/)
+assert.match(printed,/\$159\.41\n本机 · API 估算\n网关 · 实际扣费.*¥12\.00/)
+for (const lang of ['zh','en','both']) {
+  const ticket=make(mixed,lang,[gateway,codex])[0]
+  const big=ticket.rows.find(r=>r.center==='$159.41')
+  const small=ticket.rows.find(r=>r.left?.includes(lang==='en'?'Gateway':'网关') && r.value==='¥12.00')
+  assert(big && small && big.size>small.size*3 && big.y<small.y)
+  assert(text(ticket).indexOf('CODEX') < text(ticket).indexOf('TEST GATEWAY'))
+  assert.equal(ticket.rows.find(r=>r.center && r.size===big.size).reverse,numTokens(codex))
+  assert.equal(small.reverse,numTokens(gateway))
+  assert(make(mixed,lang,[gateway])[0].rows.some(r=>r.center==='¥12.00' && r.size===big.size))
+}
+function numTokens(s) { return s.tokens.toLocaleString('en-US') }
+for (const [local,expected] of [
+  [{...codex,amounts:[amount(0)]},'$0.00'],
+  [{...codex,amounts:[amount(.003)],partial:true},'<$0.01'],
+  [{...codex,amounts:[amount(7,'custom','CNY')]},'¥7.00'],
+  [{...codex,amounts:[amount(8,'charged')]},'$8.00'],
+  [{...codex,amounts:[]},'¥12.00']
+]) {
+  assert.equal(make(mixed,'zh',[gateway,local])[0].rows.find(r=>r.size>40).center,expected)
+}
 assert(!printed.includes('171.41'))
 assert(!/[$¥]/.test(text(make(mixed,'both')[0],true)))
 const sparse={...gateway,requests:1700,models:[gateway.models[0]]}

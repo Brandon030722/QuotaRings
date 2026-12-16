@@ -68,9 +68,11 @@
     const label = a => t(...origins[a.origin])
     const plural = groups.length > 1
     const scope = kind => plural ? kindLabel(kind) + ' · ' : ''
-    const totals = groups.flatMap(g => g.totals)
-      .sort((a,b) => Object.keys(origins).indexOf(a.origin) - Object.keys(origins).indexOf(b.origin)
-        || Number(a.partial) - Number(b.partial) || Number(b.kind === 'gateway') - Number(a.kind === 'gateway'))
+    // Keep the local subtotal in the large type. Rank pricing evidence only
+    // within each ledger, so a gateway charge cannot displace a local estimate.
+    const order = Object.keys(origins)
+    const totals = groups.flatMap(g => [...g.totals].sort((a,b) =>
+      order.indexOf(a.origin) - order.indexOf(b.origin)))
     const main = totals[0]
     const caption = a => scope(a.kind) + label(a) + (a.partial ? ' · ' + part : '')
     const pages = []
@@ -166,7 +168,7 @@
     room(113)
     heading()
     if (!selected.length) center(placeholder,13,500,80,{muted:true})
-    for (const s of selected) {
+    for (const s of groups.flatMap(g => g.rows)) {
       const count=sum(s.models,'requests') || 0
       const coverage=s.requests != null && count!==s.requests
       const summary=s.basis==='daily' || coverage

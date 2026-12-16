@@ -17,6 +17,18 @@ def find_browser():
     raise FileNotFoundError("No installed Edge or Chrome")
 
 
+def check_summary(reading):
+    # Model rows can repeat these amounts. Only the block between the issue
+    # timestamp and usage streak represents the main and secondary amounts.
+    _, issued, tail = reading.partition("19:40")
+    summary, streak, _ = tail.partition("连续使用")
+    lines = [line.strip() for line in summary.splitlines() if line.strip()]
+    if not (issued and streak and summary.count("$") == 2
+            and lines[-3:-1] == ["$0.05", "本机 · API 估算"]
+            and re.fullmatch(r"网关 · 实际扣费\s+\$18\.70", lines[-1])):
+        raise AssertionError("Expected local API headline and single gateway subline before the streak")
+
+
 def check(browser, server, folder):
     url = server.stdout.readline().decode("ascii").strip()
     if not re.fullmatch(r"http://127\.0\.0\.1:\d+/[A-F0-9]{64}", url):
@@ -32,9 +44,10 @@ def check(browser, server, folder):
         raise RuntimeError("Headless browser or one-time receipt preview failed")
     dom = result.stdout.decode("utf-8")
     receipt = re.search(r'<div id="reading"[^>]*>(.*?)</div>', dom, re.DOTALL)
-    fields = ["19:40", "$18.70", "CODEX", "GPT-5.4", "GEMINI-3-PRO", "15,000", "9,000"]
+    fields = ["CODEX", "GPT-5.4", "GEMINI-3-PRO", "15,000", "9,000"]
     if not receipt or any(s not in receipt.group(1) for s in fields):
         raise AssertionError("Receipt data missing from rendered DOM")
+    check_summary(receipt.group(1))
     if not re.search(r'<canvas[^>]+width="\d{3,}"[^>]+height="\d{3,}"', dom):
         raise AssertionError("The paper renderer did not create a canvas")
     png = image.read_bytes()
