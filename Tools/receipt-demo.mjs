@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { data } from '../Tests/receipt-fixture.mjs'
+import { demoData } from '../Tests/receipt-fixture.mjs'
 
 // Share the desktop view, but ship external scripts and styles to respect the
 // site's strict CSP. Never read the user's generated receipts or build folder.
@@ -12,7 +12,7 @@ export function addReceipt(files, tag) {
   if (scriptFiles.at(-1) !== 'view.js' || !template.includes('__QUOTA_RECEIPT_DATA__')) throw Error('Unexpected receipt template')
   const blossom = read('OpenAI-Blossom.svg').match(/<path d="([-.0-9a-zA-Z ]+)"/)?.[1]
   if (!blossom) throw Error('Missing receipt icon')
-  const snapshot = Buffer.from(JSON.stringify({ ...data, demo:true })).toString('base64')
+  const snapshot = Buffer.from(JSON.stringify(demoData)).toString('base64')
   const scripts = scriptFiles.map(name => read('Receipt/' + name)).join('\n;\n')
   const js = 'window.receiptSnapshot = "' + snapshot + '"\n;\n' + scripts.replace('__BLOSSOM_PATH__', () => blossom)
   const page = template

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {readFile, writeFile} from 'node:fs/promises'
 import {Script} from 'node:vm'
 import '../Receipt/layout.js'
-import {amount, source, codex, google, data} from './receipt-fixture.mjs'
+import {amount, source, codex, google, data, demoData} from './receipt-fixture.mjs'
 
 const {make, text, money, groupsOf, streak} = ReceiptLayout
 const html = await readFile('.build/Receipt.html','utf8')
@@ -13,10 +13,12 @@ assert(!/(\ssrc=|<link\b|https?:\/\/|fetch\()/i.test(html))
 for (const [,code] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Script(code)
 
 if (process.argv.includes('--demo')) {
-  const json=JSON.stringify({...data,demo:true})
+  const json=JSON.stringify(demoData)
   await writeFile('.build/receipt/demo.json',json)
   await writeFile('.build/receipt/demo.html',html.replace('__QUOTA_RECEIPT_DATA__',Buffer.from(json).toString('base64')))
 }
+const [sample]=make(demoData)
+assert.match(text(sample),/QUOTA RINGS · DEMO[\s\S]*\$227\.92\n本机 · API 估算\n网关 · 实际扣费 +\$18\.70/)
 const [first]=make(data)
 const front=text(first,false), back=text(first,true)
 assert.equal(make(data).length,1)

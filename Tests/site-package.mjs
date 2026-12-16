@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
-const tag = "v1.6.12"
+const tag = "v1.6.13"
 const source = resolve(".build", tag)
 const tool = resolve("Tools/build-site.mjs")
 const root = mkdtempSync(join(tmpdir(), "quota-site-test-"))
@@ -57,11 +57,11 @@ try {
     assert.equal(asset.browser_download_url, `https://quota.youshu-archive.com/downloads/${tag}/${asset.name}`)
   }
   assert.equal(latest.assets.find(a => a.name.endsWith(".sig")).size, 64)
-  assert.match(read(release, "QuotaRings-Windows.exe.sig").toString(), /^1\.6\.12\n[A-Za-z0-9+/]{86}==\n$/)
+  assert.match(read(release, "QuotaRings-Windows.exe.sig").toString(), /^1\.6\.13\n[A-Za-z0-9+/]{86}==\n$/)
   // The Windows program and its detached signature must stay paired in this release.
-  assert.equal(sha256(read(release, "QuotaRings-Windows.exe")), "0f888fdd1537393ed899c8e06b5b67521b781a62e2f61492747d8fdd55126366")
-  assert.equal(sha256(read(release, "QuotaRings-Windows.exe.sig")), "2ec8da68ac20ce08f126f3fd2a036a8bdc6deb599768020532afec28a8e6401c")
-  // Pin the new APK, iPhone installation kit and matching standalone script.
+  assert.equal(sha256(read(release, "QuotaRings-Windows.exe")), "23ac6891d6e029cb2a38d49137fd50ebe9311475f30781c0580aaef10f8a3ba4")
+  assert.equal(sha256(read(release, "QuotaRings-Windows.exe.sig")), "e6d29be7f0dab64a64628cea6d8f9b2ae9384ea40143cca85db8454d62e83de0")
+  // Reuse the verified 1.6.12 APK, iPhone kit and standalone script.
   assert.equal(sha256(read(release, "QuotaRings-Android.apk")), "99ba9c6cd60c511136e3fdb1aea27f6e2d114d5c39735c23d4d7233907de3a54")
   assert.equal(sha256(read(release, "QuotaRings-iOS.zip")), "c880bf2d0ed34a239b5c5cfb557f344c796fda46401d364c452fb169b5d0c2c9")
   assert.equal(sha256(read(release, "QuotaRingsGo.js")), "6d82bf667211d598aa817c95524152f8cbf30ca187c31463d4cdcce9392f07ab")
