@@ -64,6 +64,8 @@ namespace QuotaRings
                 Math.Abs(bubble.Top+28-work.Top-work.Height/2) < 1 && bubbleTimer.Interval.TotalSeconds == 3,
                 "short, centered, detached notification");
             Expect(!bubble.IsActive && !bubble.IsHitTestVisible,"detached notification is passive");
+            Expect(bubble.Content is Border viewport && viewport.ClipToBounds && viewport.Child is Canvas,
+                "detached bubble clips its sliding content");
             SetFullscreen(true);
             Expect(options.Top && !Topmost && !inspector.IsVisible && !bubble.IsVisible,"yield overlays");
             Enqueue(completion);

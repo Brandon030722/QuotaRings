@@ -136,7 +136,7 @@ namespace QuotaRings
             {
                 bubble = new Window { WindowStyle=WindowStyle.None, AllowsTransparency=true, Background=Brushes.Transparent,
                     ShowInTaskbar=false, ShowActivated=false, Focusable=false, IsHitTestVisible=false, ResizeMode=ResizeMode.NoResize,
-                    Height=62, Owner=this, ClipToBounds=true, Title="Quota Rings · 任务完成",
+                    Height=62, Owner=this, Title="Quota Rings · 任务完成",
                     FontFamily=new FontFamily("Segoe UI, Microsoft YaHei UI") };
                 bubble.SourceInitialized += delegate {
                     var handle = new WindowInteropHelper(bubble).Handle;
@@ -206,7 +206,7 @@ namespace QuotaRings
 
         void SlideEdge(bool entering)
         {
-            if (!detachedArea.HasValue || !(bubble.Content is Canvas canvas)) return;
+            if (!detachedArea.HasValue || !(bubble.Content is Border viewport) || !(viewport.Child is Canvas canvas)) return;
             var slide = new TranslateTransform();
             canvas.RenderTransform = slide;
             slide.BeginAnimation(TranslateTransform.XProperty,new DoubleAnimation(
@@ -338,7 +338,8 @@ namespace QuotaRings
             body.Children.Add(caption);
             row.Children.Add(body);
             Place(canvas, row, !detached && Vertical && left ? 21 : 14, detached ? 1 : Vertical ? 4.5 : above ? 0 : 7);
-            bubble.Content = canvas;
+            // Keep the clip fixed while the content slides. WPF rejects ClipToBounds on Window.
+            bubble.Content = new Border { ClipToBounds = true, Child = canvas };
         }
     }
 }
