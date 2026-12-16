@@ -8,6 +8,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let gatewayEditor = GatewayEditor()
     private let phoneSetup = PhoneSetup()
     private let updates = UpdatePanel()
+    private let receipt = ReceiptWindow()
     let card = GlassCard(frame: NSRect(origin: .zero, size: GlassCard.base))
     private let defaults = UserDefaults.standard
     private let panel = NSPanel(contentRect: NSRect(origin: .zero, size: GlassCard.base),
@@ -423,24 +424,25 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func populate(_ menu: NSMenu) {
         menu.removeAllItems()
+        add(menu, "今日 AI 账单…", #selector(showReceipt)).image = NSImage(systemSymbolName: "receipt", accessibilityDescription: nil)
+        add(menu, "立即刷新", #selector(refresh)).image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
+        let providers = branch(menu, "来源与额度")
+        menu.items.last?.image = NSImage(systemSymbolName: "circle.grid.2x2", accessibilityDescription: nil)
         if let recent = monitor.recent {
-            menu.addItem(.sectionHeader(title: "最近使用 · \(recent.model)"))
-            if recent.source == nil { add(menu, "代理模型 · 计费账户待确认") }
-        } else { menu.addItem(.sectionHeader(title: "模型剩余额度")) }
+            providers.addItem(.sectionHeader(title: "最近使用 · \(recent.model)"))
+            if recent.source == nil { add(providers, "代理模型 · 计费账户待确认") }
+        } else { providers.addItem(.sectionHeader(title: "模型剩余额度")) }
         for id in Source.allCases {
             let value = displayValue(id)
             let suffix = value.map { ($0.stale ? "上次 " : "") + ($0.value ?? "—") } ?? "—"
-            let sub = branch(menu, id.name + "    " + suffix)
+            let sub = branch(providers, id.name + "    " + suffix)
             fillDetails(sub, id)
         }
-        menu.addItem(.separator())
-        add(menu, "添加自定义网关…", #selector(addGateway))
-        add(menu, "连接手机…", #selector(connectPhone))
+        providers.addItem(.separator())
+        add(providers, "添加自定义网关…", #selector(addGateway))
+        add(providers, "最近使用的模型排在首位", #selector(follow), checked: defaults.bool(forKey: "follow"))
         if monitor.history.storageError { addInfo(menu, "历史保存出错，请检查本地存储") }
-        add(menu, "在访达中显示历史数据库", #selector(showHistory))
-        add(menu, "立即刷新", #selector(refresh))
-        add(menu, "最近使用的模型排在首位", #selector(follow), checked: defaults.bool(forKey: "follow"))
-        add(menu, "任务完成气泡").submenu = bubbles.menu()
+        menu.addItem(.separator())
         let display = branch(menu, "桌面显示")
         add(display, "保持置顶", #selector(toggleLevel), checked: defaults.bool(forKey: "float"))
         add(display, "靠近屏幕或组件边缘自动吸附", #selector(toggleSnap), checked: card.dock.enabled)
@@ -463,16 +465,31 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for k in [100, 125, 150, 175, 200] {
             add(display, "\(k)%", #selector(resize(_:)), object: k, checked: Int((scale * 100).rounded()) == k)
         }
+        add(menu, "任务完成气泡").submenu = bubbles.menu()
         add(menu, panel.isVisible ? "隐藏小组件" : "显示小组件", #selector(toggleVisible))
         menu.addItem(.separator())
+        add(menu, "连接手机…", #selector(connectPhone))
+        let preferences = branch(menu, "偏好设置")
+        add(preferences, "在访达中显示历史数据库", #selector(showHistory))
         let login = SMAppService.mainApp.status
-        let startup = add(menu, "开机自启动", #selector(toggleStartup), checked: login == .enabled)
+        let startup = add(preferences, "开机自启动", #selector(toggleStartup), checked: login == .enabled)
         if login == .requiresApproval {
             startup.state = .mixed
             startup.toolTip = "在系统设置中允许登录时打开，或取消申请。"
         }
         add(menu, "检查更新…", #selector(checkForUpdates))
+        menu.addItem(.separator())
         add(menu, "退出 Quota Rings", #selector(quit)).keyEquivalent = "q"
+    }
+
+    @objc private func showReceipt() {
+        if !inspector.isPinned { inspector.hide() }
+        do {
+            let data = try ReceiptLedger.data(history: monitor.history, readings: monitor.readings)
+            try receipt.show(snapshot: data)
+        } catch {
+            alert("无法打开今日账单", info: "请检查本地用量记录，或重新安装完整的应用。").runModal()
+        }
     }
 
     @objc private func refresh() { monitor.refresh() }

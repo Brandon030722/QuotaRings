@@ -8,6 +8,8 @@ enum DesktopChecks {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         try prices()
+        try receipts(root.appendingPathComponent("receipt.sqlite"))
+        try streaks(root.appendingPathComponent("streak.sqlite"))
         try gateway(root.appendingPathComponent("legacy.sqlite"))
         try await sessions(root)
         hub()
@@ -177,6 +179,128 @@ enum DesktopChecks {
             }
         }
         print("PASS · edge snap, hysteresis, negative screens, all layouts, side bubble pointers and hit regions")
+    }
+
+    private static func receipts(_ file: URL) throws {
+        let now = ISO8601DateFormatter().date(from: "2026-05-14T11:30:00Z")!
+        let today = UsageDates.key(now)
+        let zone = today == "2026-05-14" ? "Pacific/Kiritimati" : "Pacific/Pago_Pago"
+        let remote = UsageDates.key(now, zone: TimeZone(identifier: zone)!)
+        precondition(today != remote)
+        var history = QuotaHistory(file: file)
+        history.record(Reading(source: .deepseek, balances: [Balance(amount: 42, currency: "CNY", available: true, total: nil)]))
+        history.recordSessions([.claude: [UsageEvent(fingerprint: "old", day: "2026-05-12", model: "Old", tokens: 100)]])
+        let empty = try ReceiptLedger.data(history: history, now: now, profiles: [])
+        precondition((json(empty)?["sources"] as? [Object])?.isEmpty == true && number(json(empty)?["streak"]) == 0)
+
+        let suite = "receipt-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        history.setRate(ModelRate(currency: "CNY", input: 10, output: 10, cached: 10, written: 10),
+                        model: "Nova", defaults: defaults)
+        let parts = TokenParts(input: 10000, output: 2000, cached: 2000, written: 0)
+        let api = UsageEvent(fingerprint: "secret-id", day: today, model: "openai/gpt-5.4", tokens: parts.total,
+                             bill: UsageBill(parts: parts))
+        let free = Money(value: 0, currency: "CNY", origin: .charged)
+        history.recordSessions([.codex: [api, api,
+            UsageEvent(fingerprint: "custom", day: today, model: "Nova", tokens: 1000),
+            UsageEvent(fingerprint: "free", day: today, model: "Nova", tokens: 20, bill: UsageBill(reported: free)),
+            UsageEvent(fingerprint: "unknown", day: today, model: "user@demo.invalid", tokens: 42)]])
+        let paid = Money(value: 0.31, currency: "USD", origin: .charged)
+        var first = GatewayProfile(id: "fixture-a", name: "INTRANET")
+        first.address = "https://intranet/api"
+        let second = GatewayProfile(id: "fixture-b", name: "测试网关")
+        let third = GatewayProfile(id: "fixture-c", name: "sk-redacted")
+        func gateway(_ profile: GatewayProfile, _ origin: Money.Origin) -> Reading {
+            let total = Money(value: 0.7, currency: "USD", origin: origin)
+            return Reading(source: profile.source, updated: now, note: "secret-name", seriesID: "secret-account",
+                           daily: [UsageDay(date: remote, tokens: 120, requests: 1, reported: total)],
+                           usageEvents: [UsageEvent(fingerprint: "secret-log", day: remote, model: "/private/model",
+                                                   tokens: 120, bill: UsageBill(reported: paid))], usageZone: zone)
+        }
+        let a = gateway(first, .charged), b = gateway(second, .gateway)
+        history.record(a)
+        history.record(b)
+        history.record(Reading(source: third.source, updated: now, daily: [UsageDay(date: today, tokens: 95, requests: nil)]))
+        let data = try ReceiptLedger.data(history: history, readings: [a.source: a, b.source: b],
+                                          now: now, profiles: [first, second, third])
+        let raw = String(decoding: data, as: UTF8.self)
+        for secret in ["fixture", "secret", "INTRANET", "demo.invalid", "private", "redacted", "Old"] {
+            precondition(!raw.contains(secret))
+        }
+        let receipt = json(data)!
+        precondition(receipt["date"] as? String == today && receipt["storageError"] as? Bool == false)
+        let sources = receipt["sources"] as! [Object]
+        precondition(sources.count == 4)
+        func rows(_ item: Object, _ key: String = "amounts") -> [Object] { item[key] as! [Object] }
+        let local = sources[0], costs = rows(local), models = rows(local, "models")
+        precondition(local["name"] as? String == "Codex" && local["partial"] as? Bool == true)
+        precondition(number(local["requests"]) == 4 && number(local["tokens"]) == 15062)
+        precondition(costs.count == 3 && costs[0]["origin"] as? String == "charged" && number(costs[0]["value"]) == 0)
+        precondition(costs[1]["origin"] as? String == "custom" && costs[1]["currency"] as? String == "CNY")
+        precondition(number(costs[1]["value"]) == 0.01 && costs[2]["origin"] as? String == "api")
+        precondition(costs[2]["currency"] as? String == "USD" && abs(number(costs[2]["value"])! - 0.0555) < 1e-10)
+        precondition(models[0]["name"] as? String == "gpt-5.4" && number(models[0]["splitCount"]) == 1)
+        precondition(number((models[0]["parts"] as? Object)?["cached"]) == 2000)
+        precondition(models[2]["parts"] is NSNull && rows(models[2]).isEmpty && number(models[2]["priced"]) == 0)
+        let daily = sources[1], complete = sources[2], partial = sources[3]
+        precondition(daily["name"] as? String == "Gateway 01" && daily["day"] as? String == remote)
+        precondition(daily["basis"] as? String == "daily" && rows(daily).count == 1 && number(rows(daily)[0]["value"]) == 0.7)
+        precondition(number(rows(rows(daily, "models")[0])[0]["value"]) == 0.31)
+        precondition(complete["name"] as? String == "测试网关" && complete["partial"] as? Bool == false)
+        precondition(complete["basis"] as? String == "models" && number(rows(complete)[0]["value"]) == 0.31)
+        precondition(partial["requests"] is NSNull && partial["partial"] as? Bool == true && rows(partial).isEmpty)
+        // The inspector uses the same rule today and when rolling up multiple days.
+        let end = UsageDates.key(), previous = UsageDates.first(end, 2)
+        let detail = history.breakdowns[b.source]![remote]!
+        let estimate = UsageDay(date: end, tokens: 120, requests: 1, reported: b.daily[0].reported)
+        let earlier = UsageDay(date: previous, tokens: 120, requests: 1, reported: a.daily[0].reported)
+        let inspector = DetailData(source: b.source, reading: nil, selected: nil, activity: nil, message: nil,
+                                   updating: false, automatic: true, daily: [earlier, estimate], breakdowns: [end: detail])
+        precondition(SpendPeriod(inspector, range: 1).totals == "实扣 $0.3100")
+        let week = SpendPeriod(inspector, range: 7)
+        precondition(week.partial && week.totals == "实扣 $1.01")
+        let incomplete = UsageDay(date: end, tokens: 240, requests: 2, reported: estimate.reported)
+        precondition(detail.billing(for: incomplete).daily && detail.billing(for: incomplete).partial)
+        let waived = UsageDay(date: end, tokens: 120, requests: 1, reported: free)
+        precondition(detail.billing(for: waived).amounts.lines == ["实扣 ¥0.00"])
+        print("PASS · receipt day boundaries, no double counting, known zero vs unpriced, currencies and privacy")
+    }
+
+    private static func streaks(_ file: URL) throws {
+        let now = ISO8601DateFormatter().date(from: "2026-03-20T11:30:00Z")!
+        let today = UsageDates.key(now)
+        let zone = today == "2026-03-20" ? "Pacific/Kiritimati" : "Pacific/Pago_Pago"
+        let remote = UsageDates.key(now, zone: TimeZone(identifier: zone)!)
+        func key(_ daysAgo: Int, _ date: String) -> String { UsageDates.first(date, daysAgo + 1) }
+        let profile = GatewayProfile(id: "usage", name: "Lab")
+        let source = profile.source
+        var history = QuotaHistory(file: file)
+        let sessions = (0...44).filter { ![1,32,35,40].contains($0) }.map {
+            UsageEvent(fingerprint: "demo-\($0)", day: key($0, today), model: "Nova", tokens: 10)
+        }
+        history.recordSessions([.codex: sessions, .claude: [
+            UsageEvent(fingerprint: "bridge", day: key(1, today), model: "Nova", tokens: 10)]])
+        history.record(Reading(source: source, updated: now, seriesID: "old",
+                               daily: [UsageDay(date: key(40, remote), tokens: 20, requests: 1)]))
+        let charge = Money(value: 0.42, currency: "USD", origin: .charged)
+        let days = (-1...44).map { i in
+            UsageDay(date: key(i, remote), tokens: i == 0 || i == -1 ? 5 : 0, requests: i == 32 ? 1 : nil,
+                     reported: i == 35 ? charge : nil)
+        }
+        let reading = Reading(source: source, updated: now, seriesID: "current", daily: days, usageZone: zone)
+        history.record(reading)
+        var restored = QuotaHistory(file: file)
+        _ = restored.restore(source)
+        precondition(restored.days[.codex]?.count == 30 && restored.days[source]?.count == 30)
+        let receipt = try json(ReceiptLedger.data(history: restored, readings: [source: reading], now: now, profiles: [profile]))!
+        let sources = receipt["sources"] as! [Object]
+        precondition(number(receipt["streak"]) == 40 && sources.count == 2)
+        let localDays = sources[0]["activeDays"] as! [String]
+        precondition(localDays.count == 37 && localDays.first == today && localDays.last == key(39, today))
+        precondition(sources[1]["requests"] is NSNull)
+        precondition(sources[1]["activeDays"] as? [String] == [remote, key(32, remote), key(35, remote)])
+        print("PASS · 40-day receipt streak, archive reopen, source time zones, account isolation and empty days")
     }
 
     private static func prices() throws {

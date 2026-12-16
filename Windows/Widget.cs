@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -553,49 +554,97 @@ namespace QuotaRings
             SaveView(); Draw();
         }
 
-        void MenuFor(Window owner)
+        ContextMenu BuildMenu(Window owner)
         {
             var menu = new ContextMenu();
-            Action<string, Action, bool> add = (name, action, check) => {
+            MenuItem Item(string name, Action action, bool check = false)
+            {
                 var item = new MenuItem { Header = name, IsChecked = check };
                 item.Click += delegate { action(); };
-                menu.Items.Add(item);
-            };
+                return item;
+            }
+            var receipt = Item("今日 AI 账单…", OpenReceipt);
+            receipt.IsEnabled = !openingReceipt;
+            menu.Items.Add(receipt);
+            menu.Items.Add(Item("立即刷新", () => { Array.Clear(next, 0, 4); Tick(); }));
+            var sources = new MenuItem { Header = "来源与额度" };
             if (proxyModel != null && Sources.Now - proxyStamp < 300)
-                menu.Items.Add(new MenuItem { Header = "CC Switch · " + proxyModel, IsEnabled = false });
+                sources.Items.Add(new MenuItem { Header = "CC Switch · " + proxyModel, IsEnabled = false });
             if (owner == inspector && selected >= 0)
             {
                 int index = selected;
-                add("更换此环…", () => Configure(index), false);
+                sources.Items.Add(Item("更换此环…", () => Configure(index)));
                 if (values[index].Meters.Count > 1)
-                    add("自动显示较低额度", () => SetPeriod(index, null), slots[index].Period == null);
+                    sources.Items.Add(Item("自动显示较低额度", () => SetPeriod(index, null), slots[index].Period == null));
             }
             else for (int n = 0; n < 4; n++)
             {
                 int i = order[n];
-                add($"第 {n + 1} 环 · {slots[i]?.Name ?? "添加来源"}…", () => Configure(i), false);
+                string label = slots[i] == null ? "添加来源" : slots[i].Name + "   " + values[i].Display();
+                sources.Items.Add(Item($"第 {n + 1} 环 · {label}…", () => Configure(i)));
             }
+            sources.Items.Add(new Separator());
+            sources.Items.Add(Item(!demo && ClaudeStatus.Connected() ? "断开 Claude Code 状态栏…" : "连接 Claude Code 状态栏…", ConnectClaude));
+            menu.Items.Add(sources);
             menu.Items.Add(new Separator());
-            add(ClaudeStatus.Connected() ? "断开 Claude Code 状态栏…" : "连接 Claude Code 状态栏…", ConnectClaude, false);
-            add(PhoneRelay.IsConnected() ? "手机同步 · 已连接…" : "连接手机同步…", OpenPhoneSync, false);
-            add("立即刷新", () => { Array.Clear(next, 0, 4); Tick(); }, false);
-            add("最近使用的模型排在首位", () => { options.Follow = !options.Follow; SaveView(); Follow(); Draw(); }, options.Follow);
+            menu.Items.Add(Item(!demo && PhoneRelay.IsConnected() ? "手机同步 · 已连接…" : "连接手机同步…", OpenPhoneSync));
             menu.Items.Add(BubbleMenu());
-            add("保持置顶", () => { options.Top = !options.Top; ApplyPriority(); SaveView(); }, options.Top);
-            add("靠近屏幕边缘自动吸附", ToggleSnap, SnapEnabled);
-            menu.Items.Add(EdgeMenu());
-            add("加宽四环", () => { FinishAnimation(); options.Compact = !options.Compact; MoveTo(docked,false); }, !options.Compact);
-            add(IsVisible ? "收起悬浮窗（常驻托盘）" : "显示悬浮窗", ToggleWidgetVisibility, false);
-            menu.Items.Add(StartupMenuItem());
+            var display = new MenuItem { Header = "桌面显示" };
+            display.Items.Add(Item("保持置顶", () => { options.Top = !options.Top; ApplyPriority(); SaveView(); }, options.Top));
+            display.Items.Add(Item("靠近屏幕边缘自动吸附", ToggleSnap, SnapEnabled));
+            display.Items.Add(EdgeMenu());
+            display.Items.Add(Item("加宽四环", () => { FinishAnimation(); options.Compact = !options.Compact; MoveTo(docked,false); }, !options.Compact));
+            menu.Items.Add(display);
+            var preferences = new MenuItem { Header = "偏好设置" };
+            preferences.Items.Add(Item("最近使用的模型排在首位", () => { options.Follow = !options.Follow; SaveView(); Follow(); Draw(); }, options.Follow));
+            preferences.Items.Add(StartupMenuItem());
+            menu.Items.Add(preferences);
             menu.Items.Add(new Separator());
-            add("检查更新…", () => updates?.Check(true), false);
-            add("退出 Quota Rings", ExitWidget, false);
+            menu.Items.Add(Item(IsVisible ? "收起悬浮窗（常驻托盘）" : "显示悬浮窗", ToggleWidgetVisibility));
+            menu.Items.Add(Item("检查更新…", () => updates?.Check(true)));
+            menu.Items.Add(Item("退出 Quota Rings", ExitWidget));
             FluentTheme.StyleContextMenu(menu);
+            return menu;
+        }
+
+        void MenuFor(Window owner)
+        {
+            var menu = BuildMenu(owner);
             popup = true;
             menu.Closed += delegate { popup = false; };
             if (owner != null) menu.PlacementTarget = owner;
             menu.Placement = PlacementMode.MousePoint;
             menu.IsOpen = true;
+        }
+
+        const string BillingWriteFailure = "花费保存失败", ArchiveFailure = "无法读写本地数据";
+        bool openingReceipt;
+        async void OpenReceipt()
+        {
+            if (openingReceipt) return;
+            openingReceipt = true;
+            try
+            {
+                string json = ReceiptLedger.Snapshot(slots, values, prices, DateTimeOffset.Now,
+                    key => demo ? new Archive() : Storage.Load(key, new Archive()),
+                    notices.Any(note => note == BillingWriteFailure || note == ArchiveFailure));
+                bool shown = await Task.Run(() => {
+                    using (var file = Assembly.GetExecutingAssembly().GetManifestResourceStream("Receipt.html"))
+                    using (var reader = new StreamReader(file))
+                    {
+                        string html = ReceiptPreview.Render(reader.ReadToEnd(), json);
+                        return ReceiptPreview.Show(html, url => Dispatcher.Invoke(() => {
+                            using (Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })) { }
+                        }), TimeSpan.FromSeconds(45));
+                    }
+                });
+                if (!shown && !exiting) MessageBox.Show("浏览器未在时限内打开本地小票，请重新选择「今日 AI 账单」。", Title);
+            }
+            catch
+            {
+                if (!exiting) MessageBox.Show("无法打开今日 AI 账单。请检查本地记录、默认浏览器和本机回环访问权限。", Title);
+            }
+            finally { openingReceipt = false; }
         }
 
         internal SyncSnapshot BuildPhoneSnapshot()
@@ -638,6 +687,7 @@ namespace QuotaRings
         MenuItem StartupMenuItem()
         {
             var item = new MenuItem { Header = "开机自启动", IsCheckable = true };
+            if (demo) { item.IsEnabled = false; return item; }
             const string error = "请检查当前用户启动文件夹的访问权限和同名快捷方式。";
             try
             {
@@ -795,7 +845,7 @@ namespace QuotaRings
             {
                 if (slots[index] != profile) return;
                 string problem = e is InvalidDataException ? e.Message :
-                    e is IOException || e is UnauthorizedAccessException ? "无法读写本地数据" : "连接失败，请检查配置";
+                    e is IOException || e is UnauthorizedAccessException ? ArchiveFailure : "连接失败，请检查配置";
                 redraw = notices[index] != problem;
                 notices[index] = problem;
                 next[index] = Sources.Now + (profile.Local ? 8 : 120);

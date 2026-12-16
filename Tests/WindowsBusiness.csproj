@@ -7,7 +7,7 @@
     <LangVersion>7.3</LangVersion>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="PortableWindows.cs;WindowsBusiness.cs;WindowsUpdates.cs;../Windows/DesktopUpdate.cs;WindowsEdge.cs;../Windows/EdgeSnap.cs;../Windows/Fullscreen.cs" />
+    <Compile Include="PortableWindows.cs;WindowsBusiness.cs;WindowsReceipt.cs;../Windows/ReceiptLedger.cs;../Windows/ReceiptPreview.cs;WindowsUpdates.cs;../Windows/DesktopUpdate.cs;WindowsEdge.cs;../Windows/EdgeSnap.cs;../Windows/Fullscreen.cs" />
     <Compile Include="../Windows/Usage.cs;../Windows/ModelCosts.cs;../Windows/Conversations.cs;../Windows/Sources.cs;../Windows/Antigravity.cs;../Windows/ClaudeStatus.cs;../Windows/SwitchDb.cs;../Windows/ChaCha20Poly1305.cs;../Windows/QrCode.cs;../Windows/PhoneSync.cs" />
     <EmbeddedResource Include="../ModelRates.tsv" LogicalName="ModelRates.tsv" />
   </ItemGroup>

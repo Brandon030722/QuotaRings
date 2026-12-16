@@ -228,6 +228,22 @@ struct Spend: Equatable {
 extension DayBreakdown {
     var spend: Spend { rows.reduce(into: Spend()) { $0.merge($1.spend) } }
 
+    // A day total already includes the itemized rows. Only complete actual charges
+    // outrank a daily estimate. A reported daily debit always wins, including zero.
+    func billing(for day: UsageDay) -> (amounts: Spend, daily: Bool, partial: Bool) {
+        let itemized = spend, count = requests
+        let partial = day.loggedOnly || day.tokens != tokens ||
+            day.requests.map { $0 != count } == true || count > itemized.priced
+        let allCharged = !partial && day.requests != nil && count > 0 &&
+            itemized.items.keys.allSatisfy { $0.hasPrefix(Money.Origin.charged.rawValue + "|") }
+        guard let reported = day.reported, reported.origin == .charged || !allCharged else {
+            return (itemized, false, partial)
+        }
+        var summary = Spend()
+        summary.add(reported)
+        return (summary, true, partial)
+    }
+
     static func merge(_ list: [DayBreakdown]) -> DayBreakdown {
         var sums = [String: ModelUsage]()
         for day in list {

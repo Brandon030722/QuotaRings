@@ -217,16 +217,20 @@ namespace QuotaRings
             items[key] = sum + amount.Value;
             Priced++;
         }
-        public string Label(int count, bool partial = false, bool compact = false)
+        internal IEnumerable<Money> Amounts()
         {
-            var results = new List<string>();
             foreach (var origin in new[] { Money.Charged, Money.Gateway, Money.Custom, Money.Api, Money.Proxy })
                 foreach (var currency in new[] { "CNY", "USD" })
                 {
                     double amount;
                     if (items.TryGetValue(origin + "|" + currency, out amount))
-                        results.Add(origin + " " + Money.Format(amount,currency));
+                        yield return new Money { Origin = origin, Currency = currency, Value = amount };
                 }
+        }
+
+        public string Label(int count, bool partial = false, bool compact = false)
+        {
+            var results = Amounts().Select(m => m.Label()).ToList();
             if (results.Count == 0) return "暂无法计价";
             return (partial || Priced < count ? "部分 · " : "") +
                 (compact && results.Count > 1 ? results[0] + " 等 " + results.Count + " 项" : String.Join(" · ", results));
@@ -242,17 +246,46 @@ namespace QuotaRings
         }
     }
 
+    // Model rows are a breakdown of the day. When a daily total exists, only a
+    // complete set of itemized charges may replace an estimated daily amount.
+    sealed class DailySpend
+    {
+        internal readonly List<ModelCount> Models;
+        internal readonly bool Partial, UseDaily;
+        internal readonly Spend Total = new Spend();
+
+        internal DailySpend(DailyUsage usage, RateBook prices)
+        {
+            Models = usage.Models(prices).ToList();
+            int calls = Models.Sum(m => m.Count);
+            Partial = usage.LoggedOnly || usage.Tokens != Models.Sum(m => m.Tokens) ||
+                (usage.Requests.HasValue && usage.Requests != calls) || calls > Models.Sum(m => m.Spend.Priced);
+            var items = Models.SelectMany(m => m.Spend.Amounts()).ToList();
+            bool charged = !Partial && usage.Requests.HasValue && calls > 0 && items.Count > 0 &&
+                items.All(m => m.Origin == Money.Charged);
+            UseDaily = usage.Reported != null && (usage.Reported.Origin == Money.Charged || !charged);
+            if (UseDaily) Total.Add(usage.Reported);
+            else foreach (var amount in items) Total.Add(amount);
+        }
+
+        internal string Label() => Total.Label(Total.Priced, Partial && !UseDaily, true);
+    }
+
     public sealed class SpendPeriod
     {
         public List<ModelCount> Models;
         public string Title, Totals;
         public bool Partial, HasRecords;
 
+        internal static DateTimeOffset InZone(Archive archive, DateTimeOffset at)
+        {
+            if (archive.Zone == "Asia/Shanghai") return at.ToOffset(TimeSpan.FromHours(8));
+            return archive.Zone == "UTC" ? at.ToUniversalTime() : at;
+        }
+
         public SpendPeriod(Archive archive, RateBook book, int days, DateTimeOffset? now = null)
         {
-            var at = now ?? DateTimeOffset.Now;
-            if (archive.Zone == "Asia/Shanghai") at = at.ToOffset(TimeSpan.FromHours(8));
-            if (archive.Zone == "UTC") at = at.ToUniversalTime();
+            var at = InZone(archive, now ?? DateTimeOffset.Now);
             string start = at.AddDays(1-days).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
             string end = at.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
             var data = archive.Days.Where(p => String.CompareOrdinal(p.Key,start) >= 0 && String.CompareOrdinal(p.Key,end) <= 0)
@@ -263,17 +296,10 @@ namespace QuotaRings
             bool missing = false;
             foreach (var day in data)
             {
-                bool gaps = day.LoggedOnly || day.Tokens != day.Calls.Values.Sum(c => c.Tokens) ||
-                    (day.Requests.HasValue && day.Requests.Value != day.Calls.Count);
-                if (day.Reported != null) sum.Add(day.Reported);
-                foreach (var call in day.Calls.Values)
-                {
-                    var amount = book.Resolve(call);
-                    if (amount == null) gaps = true;
-                    if (day.Reported == null) sum.Add(amount);
-                }
-                Partial |= gaps;
-                missing |= gaps && day.Reported == null;
+                var billing = new DailySpend(day, book);
+                foreach (var amount in billing.Total.Amounts()) sum.Add(amount);
+                Partial |= billing.Partial;
+                missing |= billing.Partial && !billing.UseDaily;
             }
             Title = HasRecords ? sum.Label(sum.Priced,missing,true) : "暂无用量";
             Totals = HasRecords ? sum.Label(sum.Priced,missing) : "本期暂无用量";

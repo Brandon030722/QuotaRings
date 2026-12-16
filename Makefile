@@ -1,9 +1,10 @@
 APP := .build/QuotaRings.app
 .DEFAULT_GOAL := build
-CORE := Sources/Quota.swift Sources/QuotaHistory.swift Sources/HistoryStore.swift Sources/ModelCosts.swift Sources/Conversations.swift Sources/Gateway.swift Sources/LocalActivity.swift Sources/Remote.swift Sources/ClaudeBridge.swift Sources/MacUpdate.swift
+CORE := Sources/ReceiptLedger.swift Sources/Quota.swift Sources/QuotaHistory.swift Sources/HistoryStore.swift Sources/ModelCosts.swift Sources/Conversations.swift Sources/Gateway.swift Sources/LocalActivity.swift Sources/Remote.swift Sources/ClaudeBridge.swift Sources/MacUpdate.swift
 SWIFT := xcrun swiftc -target $(shell uname -m)-apple-macos14.0
 RELAY := iOS/Remote/Transport.swift iOS/Remote/SignedRelay.swift iOS/Remote/Session.swift
 DESKTOP := $(wildcard Sources/*.swift) $(RELAY) iOS/Remote/Setup.swift
+RECEIPT := .build/Receipt.html
 PHONE := .build/QuotaRingsGo.js iOS/Sync-iPhone.command iOS/Snapshot.js
 
 .PHONY: build check live run package phone sign-update
@@ -19,6 +20,10 @@ $(DEMO)/MacOS/QuotaRingsTest: $(CORE) Sources/CompletionBubble.swift Sources/Spe
 	plutil -convert xml1 $(DEMO)/Info.plist
 	$(SWIFT) -parse-as-library $(filter %.swift,$^) -o $@
 	codesign --force --sign - .build/QuotaRingsTest.app
+
+$(RECEIPT): $(wildcard Receipt/*) Tools/build-receipt.mjs OpenAI-Blossom.svg
+	mkdir -p .build
+	node Tools/build-receipt.mjs $@
 
 package: build phone
 	bash Tools/package-mac.sh
@@ -49,9 +54,9 @@ phone: $(PHONE)
 	$(SWIFT) -parse-as-library -O $(RELAY) iOS/Remote/Sender.swift -o $@
 	codesign --force --sign - $@
 
-$(APP)/Contents/MacOS/QuotaRings: $(DESKTOP) $(PHONE) .build/QuotaSender Info.plist Makefile OpenAI-Blossom.svg ModelRates.tsv .build/QuotaRings.icns
+$(APP)/Contents/MacOS/QuotaRings: $(DESKTOP) $(PHONE) $(RECEIPT) .build/QuotaSender Info.plist Makefile OpenAI-Blossom.svg ModelRates.tsv .build/QuotaRings.icns
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
-	cp ModelRates.tsv OpenAI-Blossom.svg .build/QuotaRings.icns .build/QuotaSender $(PHONE) $(APP)/Contents/Resources/
+	cp ModelRates.tsv OpenAI-Blossom.svg .build/QuotaRings.icns .build/QuotaSender $(PHONE) $(RECEIPT) $(APP)/Contents/Resources/
 	cp Info.plist $(APP)/Contents/Info.plist
 	$(SWIFT) -parse-as-library -O $(DESKTOP) -o $@
 	codesign --force --sign - $(APP)
@@ -69,9 +74,10 @@ $(APP)/Contents/MacOS/QuotaRings: $(DESKTOP) $(PHONE) .build/QuotaSender Info.pl
 	mkdir -p .build
 	$(SWIFT) -parse-as-library $(filter %.swift,$^) -o $@
 
-check: .build/checks .build/relay-fixture .build/QuotaRingsGo.js .build/profile-checks
+check: $(RECEIPT) .build/checks .build/relay-fixture .build/QuotaRingsGo.js .build/profile-checks
 	.build/profile-checks
 	.build/checks
+	node Tests/receipt.mjs
 	node Tests/widget.mjs
 	node Tests/relay.mjs
 

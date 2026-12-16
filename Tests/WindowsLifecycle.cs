@@ -5,6 +5,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Controls;
 using System.Windows.Threading;
 using Screen = System.Windows.Forms.Screen;
 
@@ -14,9 +15,32 @@ namespace QuotaRings
     {
         static void Expect(bool value, string reason) { if (!value) throw new Exception(reason); }
 
+        void VerifyMenu()
+        {
+            var top = BuildMenu(this).Items.OfType<MenuItem>().ToList();
+            Expect(top.Take(3).Select(m => m.Header.ToString()).SequenceEqual(
+                new[] { "今日 AI 账单…", "立即刷新", "来源与额度" }), "primary receipt, refresh, source actions");
+            Expect(top.All(m => !m.Header.ToString().StartsWith("第 ")) &&
+                top[2].Items.OfType<MenuItem>().Count(m => m.Header.ToString().StartsWith("第 ")) == 4,
+                "slot controls nested in source menu");
+            Expect(top.Any(m => m.Header.Equals("桌面显示") && m.HasItems) &&
+                top.Any(m => m.Header.Equals("偏好设置") && m.HasItems) &&
+                top.Any(m => m.Header.Equals("任务完成气泡")) && top.Any(m => m.Header.Equals("检查更新…")) &&
+                top.Last().Header.Equals("退出 Quota Rings"), "preferences grouped with update and exit visible");
+            using (var resource = typeof(Widget).Assembly.GetManifestResourceStream("Receipt.html"))
+            using (var reader = new StreamReader(resource))
+            {
+                var json = ReceiptLedger.Snapshot(slots, values, prices, DateTimeOffset.Now, _ => new Archive());
+                var html = ReceiptPreview.Render(reader.ReadToEnd(), json);
+                Expect(html.Contains("window.receiptSnapshot") && !html.Contains("__QUOTA_RECEIPT_DATA__"),
+                    "receipt template embedded and populated");
+            }
+        }
+
         internal async System.Threading.Tasks.Task VerifyLifecycle()
         {
             InitTray();
+            VerifyMenu();
             options.Top = true;
             ApplyPriority();
             SelectSlot(0);

@@ -186,15 +186,32 @@ final class HistoryStore {
         return result
     }
 
+    private func usageDay(_ stmt: OpaquePointer) -> UsageDay {
+        let requests = sqlite3_column_type(stmt, 2) == SQLITE_NULL ? nil : Int(sqlite3_column_int64(stmt, 2))
+        return UsageDay(date: String(cString: sqlite3_column_text(stmt, 0)),
+                        tokens: Int(sqlite3_column_int64(stmt, 1)), requests: requests, reported: decode(Money.self,stmt,3))
+    }
+
     func days(_ id: Source, _ group: String) throws -> [UsageDay] {
         var days: [UsageDay] = []
         try query("SELECT day,tokens,requests,reported FROM daily WHERE source=? AND series=? ORDER BY day DESC LIMIT 30",
-                  [id.rawValue, group]) { stmt in
-            let requests = sqlite3_column_type(stmt, 2) == SQLITE_NULL ? nil : Int(sqlite3_column_int64(stmt, 2))
-            days.append(UsageDay(date: String(cString: sqlite3_column_text(stmt, 0)),
-                                 tokens: Int(sqlite3_column_int64(stmt, 1)), requests: requests, reported: decode(Money.self,stmt,3)))
-        }
+                  [id.rawValue, group]) { days.append(usageDay($0)) }
         return days.reversed()
+    }
+
+    func activeDays(_ id: Source, _ group: String, before first: String) throws -> Set<String> {
+        var days = Set<String>()
+        let params = [id.rawValue, group, first]
+        try query("SELECT DISTINCT day FROM usage_events WHERE source=? AND series=? AND day<?", params) {
+            days.insert(String(cString: sqlite3_column_text($0, 0)))
+        }
+        if id.isGateway {
+            try query("SELECT day,tokens,requests,reported FROM daily WHERE source=? AND series=? AND day<?", params) {
+                let day = usageDay($0)
+                if day.active { days.insert(day.date) }
+            }
+        }
+        return days
     }
 
     func breakdowns(_ id: Source, _ group: String, rates: RateBook) throws -> [String: DayBreakdown] {

@@ -64,7 +64,7 @@ namespace QuotaRings
                 catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException ||
                     e is ArgumentException || e is InvalidOperationException)
                 {
-                    if (i >= 0) notices[i] = "花费保存失败";
+                    if (i >= 0) notices[i] = BillingWriteFailure;
                 }
             }
             if (redraw) DrawDetails();

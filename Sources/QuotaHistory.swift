@@ -11,6 +11,7 @@ struct UsageDay: Equatable {
     let requests: Int?
     var reported: Money?
     var loggedOnly = false
+    var active: Bool { tokens > 0 || (requests ?? 0) > 0 || (reported?.value ?? 0) > 0 }
 
     func enriched(by old: UsageDay?) -> Self {
         guard let old, old.date == date, old.tokens == tokens, old.requests == requests else { return self }
@@ -175,6 +176,19 @@ struct QuotaHistory {
                 return UsageDay(date: date, tokens: detail.tokens, requests: detail.requests)
             }
         }
+    }
+
+    // Keep the inspector's 30-day cache small. A receipt only needs date keys
+    // from older records, and only for the currently selected account series.
+    func activeDays(_ source: Source, storageError: inout Bool) -> Set<String> {
+        guard let days = days[source], let first = days.first else { return [] }
+        var dates = Set(days.filter { $0.active || (breakdowns[source]?[$0.date]?.requests ?? 0) > 0 }.map(\.date))
+        let series = source.isGateway ? groups[source] : Self.sessionSeries
+        if days.count >= 30, let store, let series {
+            do { dates.formUnion(try store.activeDays(source, series, before: first.date)) }
+            catch { storageError = true }
+        }
+        return dates
     }
 
     mutating func recordSessions(_ groups: [Source: [UsageEvent]]) {

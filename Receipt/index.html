@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">
+<title>每日 AI 账单</title>
+<style>/* receipt.css */</style>
+</head>
+<body>
+<header>
+  <div class="tools" role="toolbar">
+    <div id="languages" role="group">
+      <button data-lang="zh">中文</button><button data-lang="en">EN</button><button data-lang="both">双语</button>
+    </div>
+    <i></i>
+    <button id="filter" aria-expanded="false" aria-controls="sources"><svg viewBox="0 0 24 24"><path d="M3 7h12m4 0h2M3 17h3m4 0h11"/><circle cx="17" cy="7" r="2.3"/><circle cx="8" cy="17" r="2.3"/></svg></button>
+    <button id="flip" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M7 16H5a3 3 0 0 1-3-3v-2m0 0 3-3m-3 3 3 3m12-6h2a3 3 0 0 1 3 3v2m0 0-3 3m3-3-3-3"/><rect x="8" y="3" width="8" height="18" rx="1.5"/></svg></button>
+    <button id="scale" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="10.2" cy="10.2" r="7"/><path d="m15.5 15.5 5.5 5.5M7 10.2h6.4m-3.2-3.2v6.4"/></svg></button>
+    <i></i>
+    <button id="save"><svg viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button>
+    <button id="print"><svg viewBox="0 0 24 24"><path d="M6 8V3h12v5M6 17H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6zM18 11h.2"/></svg></button>
+  </div>
+  <section id="sources" hidden></section>
+</header>
+<main id="desk" tabindex="0">
+  <div id="stage"><div id="sheet"></div></div>
+</main>
+<nav hidden><button id="previous">‹</button><span id="pageNo"></span><button id="next">›</button></nav>
+<div id="reading" class="sr" aria-live="polite"></div>
+<div id="printout"></div>
+<script>window.receiptSnapshot = "__QUOTA_RECEIPT_DATA__"</script>
+<script>/* layout.js */</script>
+<script>/* marks.js */</script>
+<script>/* ink.js */</script>
+<script>/* paper.js */
+</script>
+<script>/* view.js */</script>
+</body></html>

@@ -34,6 +34,7 @@ jobs:
           for binary in "$installer/Contents/MacOS/Installer" "$app/Contents/MacOS/QuotaRings" "$sender"; do
             lipo "$binary" -verify_arch arm64 x86_64
           done
+          cmp .build/Receipt.html "$app/Contents/Resources/Receipt.html"
           cmp .build/QuotaRingsGo.js "$app/Contents/Resources/QuotaRingsGo.js"
           cmp .build/QuotaRingsGo.js .build/unpacked/QuotaRings-iOS/QuotaRingsGo.js
           test -x .build/unpacked/QuotaRings-iOS/Sync-iPhone.command

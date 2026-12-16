@@ -22,7 +22,7 @@ jobs:
         shell: pwsh
         run: |
           . ./Windows/build.ps1
-          & $dotnetExe $compiler /nologo /noconfig /nostdlib /langversion:7.3 /target:exe /optimize+ /codepage:65001 /main:QuotaRings.LifecycleTest "/resource:$root\OpenAI-Blossom.svg,OpenAI-Blossom.svg" "/resource:$root\ModelRates.tsv,ModelRates.tsv" "/out:$build\Lifecycle.exe" $refs $src Tests/WindowsLifecycle.cs
+          & $dotnetExe $compiler /nologo /noconfig /nostdlib /langversion:7.3 /target:exe /optimize+ /codepage:65001 /main:QuotaRings.LifecycleTest "/resource:$root\OpenAI-Blossom.svg,OpenAI-Blossom.svg" "/resource:$root\ModelRates.tsv,ModelRates.tsv" "/resource:$build\Receipt.html,Receipt.html" "/out:$build\Lifecycle.exe" $refs $src Tests/WindowsLifecycle.cs
           if ($LASTEXITCODE -ne 0) { throw "Lifecycle test compilation failed" }
       - name: Exercise tray, explicit exit, fullscreen and overlay restoration in WPF
         shell: pwsh
@@ -34,7 +34,9 @@ jobs:
       - name: Check Windows and HarmonyOS encrypted exchange, caching and disconnect
         run: node Tests/cross-sync.mjs
       - name: Check Scriptable widget with offline fixtures
-        run: node Tests/widget.mjs
+        run: |
+          node Tests/widget.mjs
+          node Tests/receipt.mjs
       - name: Verify model attribution, persistence, encryption and rendering
         shell: pwsh
         run: |

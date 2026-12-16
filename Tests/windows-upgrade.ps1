@@ -7,6 +7,9 @@ $target = Join-Path $env:LOCALAPPDATA "Programs\QuotaRingsUpdateTest\QuotaRings.
 if ((Test-Path $root) -or (Test-Path $target)) { throw "Expected empty test folders" }
 New-Item -ItemType Directory -Path $root,(Split-Path $target) -Force | Out-Null
 Copy-Item Windows $root -Recurse
+Copy-Item Receipt $root -Recurse
+New-Item -ItemType Directory -Path "$root\Tools" -Force | Out-Null
+Copy-Item Tools/build-receipt.mjs "$root\Tools"
 Copy-Item ModelRates.tsv,OpenAI-Blossom.svg $root
 $env:QR_TEST_ASSETS = $root
 $key = [System.Security.Cryptography.ECDsaCng]::new(256)

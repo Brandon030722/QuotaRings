@@ -19,6 +19,7 @@ namespace QuotaRings
         {
             WindowsEdge.Run();
             Storage.Folder = Path.Combine(root, "app");
+            WindowsReceipt.Run();
             WindowsUpdates.Run();
             SwitchDb.FileName = Path.Combine(root, "switch.db");
             if (!OperatingSystem.IsWindows())

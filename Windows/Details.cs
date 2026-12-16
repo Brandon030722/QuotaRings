@@ -291,10 +291,8 @@ namespace QuotaRings
             var total = Totals(day.LoggedOnly ? "已记录" : "当日合计", day);
             DockPanel.SetDock(total, Dock.Top);
             stack.Children.Add(total);
-            var sumPrice = new Spend();
-            foreach (var call in day.Calls.Values) sumPrice.Add(prices.Resolve(call));
-            bool partial = day.LoggedOnly || day.Tokens != day.Calls.Values.Sum(c => c.Tokens) || (day.Requests.HasValue && day.Requests != day.Calls.Count);
-            var cost = Label(day.Reported?.Label() ?? sumPrice.Label(day.Calls.Count,partial,true),12,Brushes.White,true);
+            var billing = new DailySpend(day, prices);
+            var cost = Label(billing.Label(),12,Brushes.White,true);
             DockPanel.SetDock(cost,Dock.Top);
             stack.Children.Add(cost);
             var coverage = Label(day.Coverage(), 11.5, day.LoggedOnly || day.Local || day.Calls.Count != day.Requests ||
@@ -303,7 +301,7 @@ namespace QuotaRings
             stack.Children.Add(coverage);
             var list = new StackPanel();
             long sum = Math.Max(1, day.Calls.Values.Sum(c => c.Tokens));
-            foreach (var m in day.Models(prices))
+            foreach (var m in billing.Models)
             {
                 var row = new DockPanel { Margin = new Thickness(0, 6, 0, 4) };
                 var count = Label($"{m.Count:N0} 次", 12, Brushes.White);

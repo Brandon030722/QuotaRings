@@ -19,15 +19,10 @@ struct SpendPeriod {
         var missing = false, incomplete = false
         for day in days {
             let group = groups[day.date] ?? DayBreakdown()
-            let gaps = day.loggedOnly || day.tokens != group.tokens || day.requests.map { $0 != group.requests } == true ||
-                group.requests > group.spend.priced
-            incomplete = incomplete || gaps
-            if let amount = day.reported {
-                sum.add(amount)
-            } else {
-                missing = missing || gaps
-                sum.merge(group.spend)
-            }
+            let bill = group.billing(for: day)
+            incomplete = incomplete || bill.partial
+            missing = missing || (bill.partial && !bill.daily)
+            sum.merge(bill.amounts)
         }
         partial = incomplete
         hasRecords = !days.isEmpty

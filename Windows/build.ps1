@@ -41,6 +41,10 @@ $refs = $assemblies | ForEach-Object {
     }
     "/reference:$dll"
 }
+if (!(Get-Command node -ErrorAction SilentlyContinue)) { throw "构建小票需要 Node.js" }
+& node "$root\Tools\build-receipt.mjs" "$build\Receipt.html"
+if ($LASTEXITCODE -ne 0 -or !(Test-Path "$build\Receipt.html")) { throw "小票生成失败" }
+
 $src = (Get-ChildItem "$PSScriptRoot\*.cs").FullName
-& $dotnetExe $compiler /nologo /noconfig /nostdlib /langversion:7.3 /deterministic /target:winexe /optimize+ /platform:anycpu /codepage:65001 "/resource:$root\OpenAI-Blossom.svg,OpenAI-Blossom.svg" "/resource:$root\ModelRates.tsv,ModelRates.tsv" "/resource:$PSScriptRoot\UpdateKey.txt,UpdateKey.txt" "/win32icon:$PSScriptRoot\QuotaRings.ico" "/out:$build\QuotaRings-Windows.exe" $refs $src
+& $dotnetExe $compiler /nologo /noconfig /nostdlib /langversion:7.3 /deterministic /target:winexe /optimize+ /platform:anycpu /codepage:65001 "/resource:$build\Receipt.html,Receipt.html" "/resource:$root\OpenAI-Blossom.svg,OpenAI-Blossom.svg" "/resource:$root\ModelRates.tsv,ModelRates.tsv" "/resource:$PSScriptRoot\UpdateKey.txt,UpdateKey.txt" "/win32icon:$PSScriptRoot\QuotaRings.ico" "/out:$build\QuotaRings-Windows.exe" $refs $src
 if ($LASTEXITCODE -ne 0) { throw "C# 编译失败" }
