@@ -8,9 +8,9 @@ import {
 import { dirname, join, posix } from "node:path"
 
 const origin = "https://quota.youshu-archive.com"
-const tag = "v1.6.13"
+const tag = "v1.6.14"
 // Pin the verified release, including the exact file names and order in its manifest.
-const manifestHash = "94821164462499ae9d7a59d93ffa6a194c248e088c9624d7cba0be5b942c4d92"
+const manifestHash = "ec70236a22168b207a3d016ed18043bf84ef3a82bdfa94bd91ff21d4f7a7c030"
 const downloads = [
   "QuotaRings-macOS.zip", "QuotaRings-macOS.zip.sig", "QuotaRings-Windows.exe", "QuotaRings-Windows.exe.sig",
   "QuotaRings-Android.apk", "QuotaRings-iOS.zip", "QuotaRingsGo.js",
