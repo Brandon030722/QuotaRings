@@ -27,45 +27,56 @@
 
   function stock(c,w,h) {
     const rand=random(729)
+    // Two clean slit edges, a shallow feed cut, and the larger teeth of
+    // a tear bar on the bottom. The coating is smooth even under zoom.
+    const teeth = Math.round(w / 4.9), pitch = w / teeth
     c.beginPath()
-    for (let x=0; x<=w; x+=4) {
-      c.lineTo(x,1+rand()*.8)
-      c.lineTo(x+2,3+rand()*1.2)
-    }
-    for (let x=w; x>=0; x-=4) {
-      c.lineTo(x,h-1-rand()*.85)
-      c.lineTo(x-2,h-3-rand()*1.3)
+    c.moveTo(0,1)
+    for (let x=0; x<w; x+=2) c.lineTo(x,1+rand()*.65)
+    c.lineTo(w,1)
+    c.lineTo(w,h-1)
+    for (let n=teeth; n>0; n--) {
+      const x = n*pitch
+      c.lineTo(x-.48*pitch,h-3.1-rand()*.74)
+      c.lineTo(x-pitch,h-.85-rand()*.5)
     }
     c.closePath()
     c.clip()
-    gradient(c,[0,0,w*.14,h],[
-      [0,'#f7f3f2'],[.13,'#fcf8f6'],[.43,'#fffdfb'],[.72,'#f7f4f3'],[.91,'#f2eeec'],[1,'#e9e5e5']
+    gradient(c,[0,0,w*.047,h],[
+      [0,'#e4e2da'],[.024,'#f5f4ee'],[.094,'#faf9f3'],[.32,'#f9f8f2'],
+      [.75,'#f5f4ee'],[.935,'#f8f7f0'],[.988,'#f1f0e9'],[1,'#e4e2d8']
     ])
     c.fillRect(0,0,w,h)
-    gradient(c,[0,0,w,0],[[0,'#79656c1c'],[.018,'#ffffff17'],[.21,'#60445607'],
-      [.56,'#ffffff12'],[.9,'#906e7506'],[.99,'#ffffff43'],[1,'#33233521']])
+    gradient(c,[0,0,w,0],[[0,'#5748362b'],[.003,'#fffefa8a'],[.011,'#8b734404'],
+      [.25,'#ffffff0a'],[.8,'#ffffff00'],[.991,'#8e805207'],[.998,'#ffffff80'],[1,'#463b2c43']])
     c.fillRect(0,0,w,h)
-    // Long, soft ridges from the roll, with smaller fibres and tapered creases.
-    for (let j=0; j<17; j++) {
-      const y=rand()*h, d=rand()*42+4
-      gradient(c,[0,y-d,d*.05,y+d],[[0,'#79697f00'],[.43,'#67546305'],[.56,'#ffffff1f'],[1,'#ffffff00']])
-      c.fillRect(0,y-d,w,2*d)
-    }
-    for(let i=0; i<85; i++) {
-      const a=rand()*w, b=rand()*h
+
+    // Two shallow handling marks, with a narrow catchlight on the ridge
+    // and a much wider falloff on its unlit side.
+    for (const [v,slope,depth] of [[.34,-.012,1],[.707,.007,.63]]) {
       c.save()
-      c.translate(a,b)
-      c.rotate((rand()-.5)*1.3)
-      const r=rand()*3.5+1, len=rand()*46+14
-      gradient(c,[-r,0,r,0],[[0,'#ffe2df00'],[.37,'#89767810'],[.56,'#ffffff96'],[1,'#ffffff00']])
-      c.globalAlpha=rand()*.54+.16
-      c.beginPath()
-      c.moveTo(0,-len/2)
-      c.quadraticCurveTo(-r*1.8,0,0,len/2)
-      c.quadraticCurveTo(r*1.8,0,0,-len/2)
-      c.fill()
+      c.translate(0, h*v)
+      c.rotate(slope)
+      c.globalAlpha=depth
+      gradient(c,[0,-9,0,16],[
+        [0,'#fffef700'],[.316,'#ffffff85'],[.352,'#ffffffaa'],[.378,'#61584619'],
+        [.405,'#776e5c0e'],[.69,'#6f634004'],[1,'#6f654000']
+      ])
+      c.fillRect(-16,-9,w+32,25)
       c.restore()
     }
+
+    // Fine pulp flecks along the feed direction, below the printing layer.
+    c.fillStyle='#786c4f'
+    for (let i=0; i<w*h/41; i++) {
+      c.globalAlpha=.018+rand()*.047
+      c.fillRect(rand()*w,rand()*h,.16+rand()*.36,.3+rand()*1.55)
+    }
+    c.globalAlpha=1
+    c.fillStyle='#81735235'
+    c.fillRect(0,1.32,w,.56)
+    c.fillStyle='#fffef7'
+    c.fillRect(0,1.9,w,.78)
   }
   const mono = '"SFMono-Regular",Menlo,Consolas,"PingFang SC","Microsoft YaHei",monospace'
   const headline = '"PingFang SC","Microsoft YaHei",system-ui,sans-serif'
@@ -85,9 +96,9 @@
     for (const row of ReceiptLayout.face(ticket,back)) {
       const {y,size=13.2,weight=500,spacing=0,indent=0}=row
       const center=row.center!=null
-      c.fillStyle=print ? '#111' : row.muted ? '#544f55' : weight>600 ? '#312e34' : '#423c42'
+      c.fillStyle=print ? '#111' : row.muted ? '#454541' : weight>600 ? '#242422' : '#343532'
       if (row.rule) {
-        c.fillStyle=print?'#777':'#93868d'
+        c.fillStyle=print?'#777':'#79776f'
         for (let x=edge;x<w-edge-2;x+=6.2) {
           c.globalAlpha=.44+rand()*.33
           c.fillRect(x,y,3.2+rand()*.85,.76)
@@ -123,7 +134,7 @@
     if (!print) {
       c.save()
       c.scale(1/2,1/2)
-      c.globalAlpha=.05
+      c.globalAlpha=.026
       c.fillStyle=c.createPattern(noise,'repeat')
       c.fillRect(0,0,w*2,h*2)
       c.restore()

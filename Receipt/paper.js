@@ -16,44 +16,28 @@
     return Math.sign(offset) * (edge + spring * Math.tanh((Math.abs(offset) - edge) / spring))
   }
 
-  // Position-based dynamics. The paper resists stretching along and across the grain
-  // and shearing on both diagonals. Longer, softer constraints resist sharp folds.
+  // Inextensible strip: move a rigid body and roll a section around a
+  // cylinder. Arc length along the roll and distances along its axis are
+  // preserved. Nothing pins a single vertex or stretches a printed line.
   class Sheet {
     constructor(width, height, coarse) {
       this.w = width
       this.h = height
-      this.nx = coarse ? 7 : 18
-      this.ny = clamp(Math.round(this.nx * height / width), 10, coarse ? 24 : 76)
+      this.nx = coarse ? 10 : 26
+      this.ny = clamp(Math.round(this.nx * height / width), 12, coarse ? 32 : 80)
       const stride = this.nx + 1
       const count = stride * (this.ny + 1)
       this.home = new Float32Array(3 * count)
       this.uv = new Float32Array(2 * count)
-      this.surface = new Float32Array(6 * count) // projected x,y,z and vertex normal
-      const faces = [], links = []
-      const join = (i, j, stiffness) => {
-        const a = this.home
-        const d = Math.hypot(a[i] - a[j], a[i+1] - a[j+1], a[i+2] - a[j+2])
-        links.push(i, j, d, stiffness)
-      }
+      this.surface = new Float32Array(6 * count)
+      const faces = []
       this.border = []
       for (let y = 0; y <= this.ny; ++y) {
         for (let x = 0; x <= this.nx; ++x) {
-          const p = y * stride + x, i = 3 * p
-          const u = x / this.nx, v = y / this.ny
+          const p = y * stride + x, u = x / this.nx, v = y / this.ny
           this.uv.set([u, v], 2*p)
-          // Slight residual curl from the roll and small creases along the paper.
-          this.home.set([(u - .5) * width, (v - .5) * height,
-            1.6 * Math.cos(PI * 2 * u + v * 1.3) + 1.7 * Math.sin(5 * PI * v + u)
-            + .51 * Math.cos(41 * v - 3 * u) + .2 * Math.sin(31 * u + 7 * v)], i)
-          if (x) join(i, i-3, .92)
-          if (y) join(i, i-3*stride, .92)
-          if (x && y) {
-            faces.push(p-stride-1, p-1, p-stride, p-stride, p-1, p)
-            join(i, i-3*(stride+1), .62)
-            join(i-3, i-3*stride, .62)
-          }
-          if (x > 1) join(i, i-6, .3)
-          if (y > 1) join(i, i-6*stride, .3)
+          this.home.set([(u - .5) * width, (v - .5) * height, 0], 3*p)
+          if (x && y) faces.push(p-stride-1, p-1, p-stride, p-stride, p-1, p)
         }
       }
       for (let x=0; x<=this.nx; x++) this.border.push(x)
@@ -61,85 +45,127 @@
       for (let x=this.nx-1; x>=0; x--) this.border.push(this.ny*stride+x)
       for (let y=this.ny-1; y>0; y--) this.border.push(y*stride)
       this.faces = new Uint16Array(faces)
-      this.links = new Float32Array(links)
       this.pos = this.home.slice()
-      this.prev = this.home.slice()
-      this.before = this.home.slice()
+      this.folds = new window.PaperFolds(this)
+      this.reset()
     }
 
-    integrate(grip) {
-      const {pos, prev, home, links, w, h} = this
-      const stride = (this.nx + 1) * 3
+    reset() {
+      this.folds.reset()
+      this.dx = this.dy = this.vx = this.vy = 0
+      this.yaw = this.pitch = this.roll = this.curl = this.lift = 0
+      this.yawV = this.pitchV = this.rollV = this.curlV = this.liftV = 0
+      this.axisX = 0
+      this.axisY = 1
+      this.depth = this.w * .3
+      this.shape()
+    }
+
+    grab(i,sign=1) {
+      this.folds.grip(i,sign)
+      const x = 2 * this.home[i] / this.w, y = 2 * this.home[i+1] / this.h
+      const edge = Math.max(Math.abs(x),Math.abs(y))
+      this.gx = x
+      this.gy = y
+      // Lifting a corner rolls a diagonal strip. In the middle the whole
+      // sheet tilts with a much gentler bow, without a dimple at the finger.
+      const ax = x*x*x, ay = y*y*y
+      const norm = Math.hypot(ax,ay)
+      this.axisX = norm > .04 ? ax / norm : 0
+      this.axisY = norm > .04 ? ay / norm : 1
+      this.edge = clamp((edge - .46) / .54, 0, 1)
+      this.depth = Math.min(this.w * (.72 - .36*this.edge),
+        this.w * Math.abs(this.axisX) + this.h * Math.abs(this.axisY))
+      this.curl = this.curlV = 0
+    }
+
+    // Fixed 90 Hz damped oscillators for the pose, not individual pixels.
+    // Angular inertia lets the opposite end trail a change of direction.
+    integrate(g) {
+      const w = this.w
       let energy = 0
-      // Use one immutable time slice for the bending Laplacian. Sampling
-      // already integrated neighbors feeds velocity back into the sheet.
-      const before = this.before
-      before.set(pos)
-      // A free sheet falls away from the grabbed point. On release a light
-      // restoring force returns the sheet to its resting place.
-      for (let i=0; i<pos.length; i+=3) {
-        let x = home[i], y = home[i+1], z = home[i+2]
-        if (grip) {
-          const dx = x - home[grip.i], dy = y - home[grip.i+1]
-          const r = (dx*dx + dy*dy) / (w*w)
-          const pull = 1 / (1 + 1.4*r)
-          x += grip.dx * (.58 + .42*pull)
-          y += grip.dy * (.56 + .44*pull) + (1-pull) * Math.min(26, h*.05)
-          z += grip.sign * (grip.lift * Math.exp(-3*r) - 8 * (1-pull) + dx * grip.twist * pull)
-        }
-        for (let k=i; k<i+3; k++) {
-          const rest = k === i ? x : k === i+1 ? y : z
-          const a = pos[k], speed = (a - prev[k]) * (grip ? .82 : .85)
-          prev[k] = a
-          // Discrete bending force damps high-frequency corrugation.
-          let bend = 0
-          if (k === i+2) {
-            if (i%stride > 0 && i%stride < stride-3)
-              bend += before[k-3] + before[k+3] - 2*a - (home[k-3] + home[k+3] - 2*home[k])
-            if (i>=stride && i<pos.length-stride)
-              bend += before[k-stride] + before[k+stride] - 2*a - (home[k-stride] + home[k+stride] - 2*home[k])
-          }
-          pos[k] = a + speed + (rest - a) * (grip ? .031 : .024) + bend*.16
-          energy = Math.max(energy, Math.abs(speed), Math.abs(a-rest)*.1)
-        }
+      const spring = (key,target,k,damping,scale) => {
+        const velocity = key + 'V'
+        this[velocity] = damping*this[velocity] + k*(target-this[key])
+        this[key] += this[velocity]
+        energy = Math.max(energy, scale * Math.max(Math.abs(this[velocity]), Math.abs(this[key]-target)*.15))
       }
-      // Solve alternating directions to avoid a systematic drift to one corner.
-      for (let pass=0; pass<4; pass++) {
-        if (grip) {
-          const p = grip.i
-          pos[p] = home[p] + grip.dx
-          pos[p+1] = home[p+1] + grip.dy
-          pos[p+2] = home[p+2] + grip.sign*grip.lift
-        }
-        for (let j=0; j<links.length; j+=4) {
-          const k = pass & 1 ? links.length-j-4 : j
-          const a=links[k], b=links[k+1]
-          const x=pos[b]-pos[a], y=pos[b+1]-pos[a+1], z=pos[b+2]-pos[a+2]
-          const correction=(1-links[k+2]/Math.sqrt(x*x+y*y+z*z+.0001))*links[k+3]
-          const da = grip && grip.i === a ? 0 : grip && grip.i === b ? correction : correction*.5
-          const db = correction-da
-          pos[a]+=x*da; pos[a+1]+=y*da; pos[a+2]+=z*da
-          pos[b]-=x*db; pos[b+1]-=y*db; pos[b+2]-=z*db
-        }
+      if (g) {
+        const vx = g.dx - this.dx, vy = g.dy - this.dy
+        this.vx = .48*this.vx + .52*vx
+        this.vy = .48*this.vy + .52*vy
+        this.dx = g.dx
+        this.dy = g.dy
+      } else {
+        this.vx = .57*this.vx - .104*this.dx
+        this.vy = .57*this.vy - .104*this.dy
+        this.dx += this.vx
+        this.dy += this.vy
+        energy = Math.max(Math.abs(this.vx),Math.abs(this.vy),Math.abs(this.dx)*.16,Math.abs(this.dy)*.16)
       }
+      const sx = clamp((this.dx + 8*this.vx)/w,-.72,.72)
+      const sy = clamp((this.dy + 8*this.vy)/w,-.48,.48)
+      const torque = g ? this.gx*sy-this.gy*sx : 0
+      const inward = g ? -sx*this.axisX-sy*this.axisY : 0
+      const bend = g ? .16 + this.edge*(.85 + .32*Math.abs(this.gx*this.gy) + .36*inward) : 0
+      spring('curl',g ? g.sign*clamp(bend,.06,1.20) : 0,.115,.52,this.depth)
+      spring('lift',g ? g.sign*w*(.034+.012*this.edge) : 0,.114,.51,1)
+      spring('roll',clamp(.145*torque,-.112,.112),.105,.56,this.h)
+      spring('yaw',g ? g.sign*(.21*sx-.095*this.gx) : 0,.117,.59,w)
+      spring('pitch',g ? g.sign*(.15*sy+.04*this.gy) : 0,.106,.56,this.h)
+      energy=Math.max(energy,this.folds.update(g,STEP))
+      this.shape()
       return energy
     }
 
+    shape() {
+      const {pos,home,w,h,axisX:ax,axisY:ay,depth} = this
+      const start = (Math.abs(ax)*w + Math.abs(ay)*h)*.5 - depth
+      const flat = .06
+      const k = Math.sign(this.curl)*Math.max(0,Math.abs(this.curl)-flat)/depth
+      // The roll leaves a shallow set at the two cut ends. As the paper
+      // is lifted in a different direction the old set flattens out.
+      const memory = 1 - Math.min(1,Math.abs(this.curl)/flat)
+      const edge = Math.min(w*.32,h*.21)
+      const cy=Math.cos(this.yaw), sy=Math.sin(this.yaw)
+      const cp=Math.cos(this.pitch), sp=Math.sin(this.pitch)
+      const cr=Math.cos(this.roll), sr=Math.sin(this.roll)
+      for (let i=0; i<pos.length; i+=3) {
+        let x=home[i], y=home[i+1], z=0
+        const d = ax*x + ay*y - start
+        if (d > 0 && Math.abs(k) > 1e-8) {
+          const arc = k*d, delta = Math.sin(arc)/k - d
+          x += ax*delta
+          y += ay*delta
+          z = (1 - Math.cos(arc))/k
+        }
+        const end = Math.abs(y) - h*.5 + edge
+        if (end > 0 && memory > .0001) {
+          const curve = (y<0 ? .14 : .24)*memory/edge
+          y += Math.sign(y)*(Math.sin(curve*end)/curve-end)
+          z += (1-Math.cos(curve*end))/curve
+        }
+        const X = cy*x+sy*z, Z = cy*z-sy*x
+        const Y = cp*y-sp*Z
+        pos[i]   = cr*X-sr*Y + this.dx
+        pos[i+1] = sr*X+cr*Y + this.dy
+        pos[i+2] = sp*y+cp*Z + this.lift
+      }
+      this.folds.apply()
+    }
+
     project(cx, cy, angle) {
-      const {pos, surface:s, uv, nx, ny} = this
-      const wave = Math.sin(angle)
-      const lens = Math.max(1700, this.h*1.7, this.w*5)
+      const {pos, surface:s, nx, ny} = this
+      const cos = Math.cos(angle), sin = Math.sin(angle)
+      const lens = Math.max(2100, this.h*3.3, this.w*7)
       let left=Infinity, right=-Infinity, top=Infinity, bottom=-Infinity
       for (let i=0,j=0; i<pos.length; i+=3,j+=6) {
-        const u = uv[j/3], v = uv[j/3+1]
-        // The loose end trails the upper edge through the turn.
-        const a = angle + wave * (.58*(.5-v) + .31*(u-.5))
-        const cos=Math.cos(a), sin=Math.sin(a)
+        // Turn about one axis. The cut ends no longer twist past each other.
         const x=pos[i]*cos + pos[i+2]*sin
         const z=pos[i+2]*cos - pos[i]*sin
         const scale = lens/(lens-z)
         s[j]=x*scale
-        s[j+1]=(pos[i+1]+wave*pos[i]*.055)*scale
+        s[j+1]=pos[i+1]*scale
         s[j+2]=z
         left=Math.min(left,s[j]); right=Math.max(right,s[j])
         top=Math.min(top,s[j+1]); bottom=Math.max(bottom,s[j+1])
@@ -181,23 +207,29 @@
 
 
   const VS = 'attribute vec3 point, normal; attribute vec2 uv; uniform vec2 size;' +
-    'varying vec2 coord; varying vec3 n;' +
-    'void main(){coord=uv;n=normal;gl_Position=vec4(point.x*2./size.x-1.,1.-point.y*2./size.y,-point.z/2400.,1.);}'
-  const FS = 'precision mediump float; varying vec2 coord; varying vec3 n;' +
+    'varying vec2 coord; varying vec3 n, world;' +
+    'void main(){coord=uv;n=normal;world=point;gl_Position=vec4(point.x*2./size.x-1.,1.-point.y*2./size.y,-point.z/2400.,1.);}'
+  const fragment = facets => (facets?'#extension GL_OES_standard_derivatives : enable\n':'') +
+    'precision mediump float; varying vec2 coord; varying vec3 n, world; uniform float creased;' +
     'uniform sampler2D frontInk, backInk;' +
     'void main(){' +
     'vec4 ink=gl_FrontFacing?texture2D(frontInk,coord):texture2D(backInk,vec2(1.-coord.x,coord.y));' +
     'if(ink.a<.001)discard;' +
     'vec3 N=normalize(n)*(gl_FrontFacing?1.:-1.);' +
-    'float light=dot(N,vec3(-.51,-.34,.79));' +
-    'float shine=pow(max(0.,dot(N,vec3(-.21,-.12,.97))),32.);' +
-    'float diffuse=clamp(.62+.455*light+.035*shine,.42,1.088);' +
+    (facets ? 'vec3 face=cross(dFdy(world),dFdx(world));' +
+      'N=normalize(mix(N,normalize(face),creased));' : '') +
+    'float light=dot(N,vec3(-.23,-.64,.73));' +
+    'float shine=pow(max(0.,dot(N,vec3(-.22,-.28,.93))),48.);' +
+    'float diffuse=clamp(.665+.454*light+.041*shine,.49,1.062);' +
+    'float occlusion=clamp(.87+.001*world.z,.72,.99);' +
+    'diffuse=mix(diffuse,occlusion*clamp(.58+.56*light,.31,1.09),creased);' +
     'gl_FragColor=vec4(ink.rgb*diffuse,ink.a);' +
     '}'
 
   class GPU {
     constructor(gl) {
       const p = gl.createProgram()
+      const FS=fragment(!!gl.getExtension('OES_standard_derivatives'))
       for (const [type,src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) {
         const shader=gl.createShader(type)
         gl.shaderSource(shader,src)
@@ -209,6 +241,7 @@
       gl.linkProgram(p)
       if (!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p))
       gl.useProgram(p)
+      this.creased=gl.getUniformLocation(p,'creased')
       this.size=gl.getUniformLocation(p,'size')
       this.gl=gl
       this.program=p
@@ -261,6 +294,7 @@
       gl.viewport(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight)
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
       gl.uniform2f(this.size,width,height)
+      gl.uniform1f(this.creased,Math.min(.8,sheet.folds.fold+.31*sheet.folds.pressure))
       gl.bindBuffer(gl.ARRAY_BUFFER,this.mesh)
       gl.bufferData(gl.ARRAY_BUFFER,sheet.surface,gl.DYNAMIC_DRAW)
       gl.drawElements(gl.TRIANGLES,sheet.faces.length,gl.UNSIGNED_SHORT,0)
@@ -273,7 +307,7 @@
     }
   }
 
-  // Machines without GPU acceleration still use the same spring solver. At rest
+  // Machines without GPU acceleration still use the same geometry. At rest
   // draw the entire print in a single pass so no subdivision lines are visible.
   function draw2D(ctx, sheet, pages, width, height, back, moving) {
     const {surface:s, uv, faces} = sheet
@@ -284,7 +318,15 @@
       ctx.drawImage(pages[Number(back)],(width-sheet.w)/2,(height-sheet.h)/2,sheet.w,sheet.h)
       return
     }
-    for (let k=0; k<faces.length; k+=3) {
+    // Painter's order is needed when the folded paper overlaps itself.
+    const crease=Math.min(1,sheet.folds.fold+sheet.folds.pressure)
+    const order=sheet.folds.fold ? Array.from({length:faces.length/3},(_,i)=>3*i) : null
+    if (order) {
+      const z=k=>s[faces[k]*6+2]+s[faces[k+1]*6+2]+s[faces[k+2]*6+2]
+      order.sort((a,b)=>z(a)-z(b))
+    }
+    for (let idx=0; idx<faces.length; idx+=3) {
+      const k=order ? order[idx/3] : idx
       const i=faces[k], j=faces[k+1], l=faces[k+2]
       const x=s[i*6], y=s[i*6+1]
       const ax=s[j*6]-x, ay=s[j*6+1]-y, bx=s[l*6]-x, by=s[l*6+1]-y
@@ -308,6 +350,15 @@
       ctx.clip()
       ctx.transform(a,b,c,f,x-a*u-c*v,y-b*u-f*v)
       ctx.drawImage(page,0,0)
+      if (crease>.001) {
+        const az=s[6*j+2]-s[6*i+2], bz=s[6*l+2]-s[6*i+2]
+        const nx=ay*bz-az*by, ny=az*bx-ax*bz, nz=ax*by-ay*bx
+        const light=(flipped?1:-1)*(-.23*nx-.64*ny+.73*nz)/Math.max(.001,Math.hypot(nx,ny,nz))
+        ctx.setTransform(1,0,0,1,0,0)
+        ctx.globalAlpha=clamp((.35-.49*light)*crease,0,.66)
+        ctx.fillStyle='#15151a'
+        ctx.fill()
+      }
       ctx.restore()
     }
   }
@@ -355,7 +406,16 @@
       }
       this.canvas.setAttribute('aria-hidden','true')
       // Projection changes the silhouette, so the shadow follows individual folds.
-      this.canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;filter:drop-shadow(0 2px 2px rgba(0,0,0,.21)) drop-shadow(1px 12px 13px rgba(0,0,0,.25))'
+      this.shadowStep=-1
+      this.canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none'
+      if (!this.cast) {
+        this.cast=document.createElement('div')
+        this.cast.style.cssText='position:absolute;inset:0;pointer-events:none;filter:blur(6px)'
+        this.penumbra=document.createElement('div')
+        this.penumbra.style.cssText='width:100%;height:100%;background:rgba(11,13,14,.25)'
+        this.cast.append(this.penumbra)
+        this.canvas.before(this.cast)
+      }
     }
     lose() {
       if (this.disposed) return
@@ -391,27 +451,60 @@
       if (!this.width || !this.sheet) return
       const {width,height,sheet,angle}=this
       sheet.project(width/2,height/2,angle)
+      // A low contact shadow under the cut edge separates from the desk on lift.
+      const level = Math.round(Math.min(1,Math.abs(sheet.lift)/(sheet.w*.04) + .65*Math.abs(Math.sin(angle)))*10)
+      if (this.shadowStep !== level) {
+        this.shadowStep=level
+        const t=level/10
+        this.canvas.style.filter='drop-shadow(0 '+(1+4*t)+'px '+(1.25+3*t)+'px rgba(12,15,19,'+(.35-.18*t)+')) '+
+          'drop-shadow('+(3+4*t)+'px '+(9+12*t)+'px '+(10+5*t)+'px rgba(9,12,17,.32))'
+      }
       if (this.gpu) this.gpu.draw(sheet,width,height)
       else draw2D(this.ctx,sheet,this.pages,width,height,this.back,this.animating || !!this.grip)
       // Only the projected receipt can capture input. All surrounding space is
       // available for native scrolling, even when the stage spans several screens.
+      const shadow=[]
       const polygon = sheet.border.map(p => {
         const i=p*6
+        const depth=Math.max(0,Math.min(110,sheet.surface[i+2]))
+        shadow.push((sheet.surface[i]+1.6+depth*.15).toFixed(1)+'px '+
+          (sheet.surface[i+1]+3+depth*.31).toFixed(1)+'px')
         return sheet.surface[i].toFixed(1)+'px '+sheet.surface[i+1].toFixed(1)+'px'
       }).join(',')
+      this.penumbra.style.clipPath='polygon('+shadow.join(',')+')'
       this.hit.style.clipPath='polygon('+polygon+')'
       this.hit.style.pointerEvents='auto'
     }
+    force(event) {
+      return event.pointerType==='mouse' ? 0 : clamp(((event.pressure||0)-.35)*1.55,0,1)
+    }
     down(event) {
-      if (!this.sheet || this.turn || this.grip || !event.isPrimary || event.button!==0) return
+      if (!this.sheet || this.turn || this.sheet.folds.active || event.button!==0) return
+      const g=this.grip
+      if (g && !g.pinch && event.pointerType==='touch' && event.pointerId!==g.id) {
+        const x=event.clientX, y=event.clientY
+        g.pinch={id:event.pointerId,x,y,d:Math.max(1,Math.hypot(x-g.px,y-g.py)),
+          cx:(x+g.px)*.5-g.sign*g.dx,cy:(y+g.py)*.5-g.dy}
+        this.hit.setPointerCapture(event.pointerId)
+        const box=this.hit.getBoundingClientRect()
+        const i=this.sheet.nearest(((x+g.px)*.5-box.left)*this.width/box.width,
+          ((y+g.py)*.5-box.top)*this.height/box.height)
+        this.sheet.grab(i,g.sign)
+        this.play()
+        return
+      }
+      if (g || !event.isPrimary) return
       const box=this.hit.getBoundingClientRect()
       const i=this.sheet.nearest((event.clientX-box.left)*this.width/box.width,(event.clientY-box.top)*this.height/box.height)
       const sign=this.back?-1:1
-      const dx=this.sheet.pos[i]-this.sheet.home[i], dy=this.sheet.pos[i+1]-this.sheet.home[i+1]
+      const {dx,dy}=this.sheet
+      this.sheet.grab(i,sign)
       this.grip={i,sign,dx,dy,x:dx,y:dy,cx:event.clientX-sign*dx,cy:event.clientY-dy,id:event.pointerId,
+        px:event.clientX,py:event.clientY,startX:event.clientX,startY:event.clientY,
+        rub:new window.PaperRub(event.clientX,event.clientY,this.sheet.w,event.timeStamp),
+        force:this.force(event),
         minX:-this.width*.5+12-this.sheet.home[i],maxX:this.width*.5-12-this.sheet.home[i],
-        minY:-this.height*.5+12-this.sheet.home[i+1],maxY:this.height*.5-12-this.sheet.home[i+1],
-        twist:0,lift:0}
+        minY:-this.height*.5+12-this.sheet.home[i+1],maxY:this.height*.5-12-this.sheet.home[i+1]}
       this.hit.setPointerCapture(event.pointerId)
       this.hit.style.cursor='grabbing'
       this.onGrab?.(true)
@@ -419,19 +512,49 @@
     }
     move(event) {
       const g=this.grip
-      if (!g || event.pointerId!==g.id) return
+      if (!g) return
+      if (event.pointerId===g.id) {
+        g.px=event.clientX
+        g.py=event.clientY
+        g.force=this.force(event)
+      } else if (event.pointerId===g.pinch?.id) {
+        g.pinch.x=event.clientX
+        g.pinch.y=event.clientY
+      } else return
+      let x=g.px-g.cx, y=g.py-g.cy
+      if (g.pinch) {
+        const p=g.pinch
+        x=(p.x+g.px)*.5-p.cx
+        y=(p.y+g.py)*.5-p.cy
+        const ratio=Math.hypot(p.x-g.px,p.y-g.py)/p.d
+        g.squeeze=clamp((1-ratio)*1.8,0,1)
+        if (p.d>75 && ratio<.28 && !this.motion.matches) this.sheet.folds.crush()
+      } else {
+        const inward=(g.startX-g.px)*this.sheet.gx*g.sign+(g.startY-g.py)*this.sheet.gy
+        g.squeeze=clamp(inward/(this.sheet.w*.27),0,1)
+        if (!this.motion.matches && g.rub.sample(g.px,g.py,event.timeStamp)) this.sheet.folds.crush()
+      }
       // Leave room for elastic motion but avoid storing excessive energy when
       // dragging a long receipt far beyond a narrow stage.
       const maxX=Math.min(this.sheet.w*.55, (this.width-this.sheet.w)*.55+44)
       const maxY=Math.min(this.sheet.h*.32, (this.height-this.sheet.h)*.55+44)
-      g.x=clamp(g.sign*(event.clientX-g.cx), Math.max(g.minX,-maxX),Math.min(g.maxX,maxX))
-      g.y=clamp(event.clientY-g.cy, Math.max(g.minY,-maxY),Math.min(g.maxY,maxY))
+      if (this.sheet.folds.active) {
+        // Once folded, the visible bundle fits in a smaller area than the sheet.
+        const {w,folds}=this.sheet
+        const dx=this.width*.5-.2*w, dy=this.height*.5-.2*w
+        g.x=clamp(g.sign*x,-dx-folds.x,dx-folds.x)
+        g.y=clamp(y,-dy-folds.y,dy-folds.y)
+      } else {
+        g.x=clamp(g.sign*x,Math.max(g.minX,-maxX),Math.min(g.maxX,maxX))
+        g.y=clamp(y,Math.max(g.minY,-maxY),Math.min(g.maxY,maxY))
+      }
       this.play()
     }
     release(event) {
       const g=this.grip
-      if (!g || (event?.pointerId!=null && event.pointerId!==g.id)) return
+      if (!g || (event?.pointerId!=null && event.pointerId!==g.id && event.pointerId!==g.pinch?.id)) return
       this.grip=null
+      if (g.pinch && this.hit.hasPointerCapture(g.pinch.id)) this.hit.releasePointerCapture(g.pinch.id)
       if (this.hit.hasPointerCapture(g.id)) this.hit.releasePointerCapture(g.id)
       this.hit.style.cursor='grab'
       this.onGrab?.(false)
@@ -440,6 +563,7 @@
     flip() {
       if (!this.sheet || this.disposed) return
       this.release()
+      if (this.sheet.folds.active) this.settle()
       this.back=!this.back
       this.turn={from:this.angle,to:this.back?PI:0,start:performance.now()}
       this.onFlip?.(this.back)
@@ -461,8 +585,7 @@
       this.animating=false
       this.angle=this.back?PI:0
       if (this.sheet) {
-        this.sheet.pos.set(this.sheet.home)
-        this.sheet.prev.set(this.sheet.home)
+        this.sheet.reset()
         this.render()
       }
     }
@@ -472,10 +595,9 @@
         // Preserve direct manipulation but disable the fling and animated turn.
         this.settle()
         if (this.grip) {
-          for (let i=0; i<this.sheet.pos.length; i+=3) {
-            this.sheet.pos[i]+=this.grip.x
-            this.sheet.pos[i+1]+=this.grip.y
-          }
+          this.sheet.dx=this.grip.x
+          this.sheet.dy=this.grip.y
+          this.sheet.shape()
           this.render()
         }
         return
@@ -493,31 +615,26 @@
       this.lastTime=now
       if (this.turn) {
         const {start,from,to}=this.turn
-        const t=clamp((now-start)/640,0,1)
+        const t=clamp((now-start)/475,0,1)
         this.angle=from+(to-from)*(t*t*(3-2*t))
         if (t===1) this.turn=null
       }
       const g=this.grip
       while (this.remainder>=STEP) {
         if (g) {
-          // Follow pointer impulses over several substeps to keep the force bounded.
-          const sx=clamp((g.x-g.dx)*.54,-19,19), sy=clamp((g.y-g.dy)*.54,-19,19)
-          g.dx+=sx
-          g.dy+=sy
-          const target=Math.min(this.sheet.w*.17,25+Math.hypot(g.dx,g.dy)*.17)
-          g.lift+=(target-g.lift)*.23
-          g.twist+=(clamp(sx*.02,-.27,.27)-g.twist)*.17
+          g.dx += (g.x-g.dx)*.76
+          g.dy += (g.y-g.dy)*.76
         }
         this.energy=this.sheet.integrate(g)
         this.remainder-=STEP
       }
       this.render()
       const age=now-this.lastAction
-      if (!this.turn && !g && ((age>100 && this.energy<.027) || age>2200)) {
+      if (!this.turn && !g && !this.sheet.folds.active && ((age>100 && this.energy<.027) || age>730)) {
         this.settle()
         return
       }
-      if (!this.turn && g && age>1400) {
+      if (!this.turn && g && ((this.sheet.folds.fold===1 && age>100) || age>450) && this.energy<.025) {
         this.animating=false
         return
       }
@@ -530,6 +647,7 @@
       this.observer.disconnect()
       cancelAnimationFrame(this.frame)
       this.gpu?.destroy()
+      this.cast.remove()
       this.canvas.remove()
       this.hit.remove()
       this.sheet=null

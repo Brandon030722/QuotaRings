@@ -7,7 +7,7 @@ const folder = fileURLToPath(new URL('../Receipt/', import.meta.url))
 const read = file => readFile(resolve(folder, file), 'utf8')
 const target = resolve(process.argv[2] || '.build/Receipt.html')
 let html = await read('index.html')
-for (const name of ['receipt.css', 'layout.js', 'marks.js', 'ink.js', 'paper.js', 'view.js']) {
+for (const name of ['receipt.css', 'layout.js', 'marks.js', 'ink.js', 'folds.js', 'paper.js', 'view.js']) {
   const code = await read(name)
   if (!html.includes('/* ' + name + ' */') || /<\/(script|style)>/i.test(code)) throw Error(name)
   html = html.replace('/* ' + name + ' */', () => code)

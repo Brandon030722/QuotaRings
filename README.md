@@ -28,7 +28,7 @@
 
 <p align="center">
   <a href="https://quota.youshu-archive.com/">官方网站与直接下载</a>　·　
-  <a href="https://github.com/Brandon030722/QuotaRings/releases/tag/v1.6.13">1.6.13 更新说明</a>　·
+  <a href="https://github.com/Brandon030722/QuotaRings/releases/tag/v1.6.14">1.6.14 更新说明</a>　·
   <a href="Android/README.md">Android 图文教程</a>　·　
   <a href="iOS/README.md">iPhone 图文教程</a>　·　
   <a href="https://github.com/Brandon030722/QuotaRings/releases/latest/download/SHA256SUMS.txt">下载校验清单</a>
@@ -47,26 +47,24 @@
 
 在电脑上点开网关的某一天，查看每个模型消耗的 Token 和调用次数。历史记录保存在本机。手机小组件可以从 Mac 或 Windows 接收加密的四环读数，支持不同账号和跨网络查看。
 
-## 1.6.13 更新
+## 1.6.14 更新
 
-- **本机 API 花费优先** · 小票中央放大显示本机费用，网关金额在下方另列一行。两边可能记录同一次请求，金额不相加。只看网关或本机暂无可计价记录时，网关金额会放大显示。
-- **今日 AI 账单** · 在 Mac 或 Windows 上右键四环，选择「今日 AI 账单…」。正面按来源和模型列出费用，双击翻面查看请求和 Token。支持中文、英文和双语，可以拖动纸张、保存 PNG 或打印。
-- **菜单更短** · 将各平台的读数和详情收进「来源与额度」，桌面显示和启动选项分组排列。
-- **提醒跟随可见位置** · 圆环被遮挡时，完成气泡从鼠标所在屏幕的左侧滑出。全屏、隐藏或收进托盘时保持安静。
-- **四端安装文件** · Mac 更新至 1.6.13，Windows 更新至 1.6.13.0。Android 和 iPhone 沿用 1.6.12，无需重装或重新配对。[HarmonyOS NEXT](HarmonyOS/README.md) 继续提供源码。
+- **热敏纸小票** · 在 Mac 或 Windows 上右键四环，选「今日 AI 账单…」。试着拎起纸角，纸边会顺着手势卷起。按住纸面会压出折痕，快速来回拖动几次能把小票揉成一团。松开后，纸张会自动展开。
+- **翻面看用量** · 正面大字显示本机 API 花费，网关金额在下方另列。双击翻面看请求数和 Token。揉皱只影响预览，保存的 PNG 和打印件都保持平整。
+- **四端安装文件** · Mac 更新至 1.6.14，Windows 更新至 1.6.14.0。Android 和 iPhone 沿用 1.6.12，无需重装或重新配对。[HarmonyOS NEXT](HarmonyOS/README.md) 继续提供源码。
 
 <p align="center">
   <a href="https://quota.youshu-archive.com/receipt.html"><img src="docs/daily-receipt.png" width="350" alt="今日 AI 账单模拟样张，本机 API 估算 227.92 美元，网关实际扣费 18.70 美元，分别显示"></a>
 </p>
 
-[试用互动样张（模拟数据）](https://quota.youshu-archive.com/receipt.html) · [计费口径](docs/desktop-usage.md#今日-ai-账单) · [四端下载](https://github.com/Brandon030722/QuotaRings/releases/tag/v1.6.13)
+[试用互动样张（模拟数据）](https://quota.youshu-archive.com/receipt.html) · [计费口径](docs/desktop-usage.md#今日-ai-账单) · [四端下载](https://github.com/Brandon030722/QuotaRings/releases/tag/v1.6.14)
 
 ### 桌面版更新提醒
 
 **Mac 和 Windows 在有新版本时才提醒你。** 每次启动和运行期间每 6 小时，四环会在后台检查 GitHub 正式版。看到版本号和更新说明后，可以立即更新、稍后提醒，或只跳过这个版本。
 
 - **Mac 旧版** · 1.5.1 至 1.6.7 用户右键四环 →「检查更新…」即可升级。更早版本请下载一次新版安装包。
-- **Windows 1.6.8 之前的版本** · 先右键四环退出，再下载运行一次 [1.6.13 安装包](https://github.com/Brandon030722/QuotaRings/releases/download/v1.6.13/QuotaRings-Windows.exe)。之后可直接在应用内升级。
+- **Windows 1.6.8 之前的版本** · 先右键四环退出，再下载运行一次 [1.6.14 安装包](https://github.com/Brandon030722/QuotaRings/releases/download/v1.6.14/QuotaRings-Windows.exe)。之后可直接在应用内升级。
 - Android 可直接覆盖安装，iPhone 可替换同名脚本。两端都无需重新配对。
 
 ### Mac 自动避让
@@ -89,7 +87,7 @@
 
 ### 花费与任务提醒
 
-**今日 AI 账单**　右键四环 →「今日 AI 账单…」。小票正面按模型列费用，背面列请求和 Token。可抓住纸张晃动、双击翻面，切换中英文或双语，保存 PNG 或打印。[账单口径与操作](docs/desktop-usage.md#今日-ai-账单)
+**今日 AI 账单**　右键四环 →「今日 AI 账单…」。小票正面按模型列费用，背面列请求和 Token。本机与网关可能记录同一次调用，金额分开显示。只看网关或本机没有可计价记录时，会放大网关金额。支持中文、英文和双语，可双击翻面、保存 PNG 或打印。[账单口径与操作](docs/desktop-usage.md#今日-ai-账单)
 
 **看清每个模型的花费。** 左键点圆环 →「今日花费」，按今天、近 7 天或近 30 天查看金额和调用次数。点模型名可展开输入、输出和缓存 Token，点「设单价」可自填人民币或美元费率。实扣、网关折算和估算分别列出。仅有余额或订阅额度百分比时，无法推算单个模型的花费。
 
@@ -105,7 +103,7 @@
 
 - **iPhone 四环**参考系统中号电池组件重新排版。日常只显示图标和读数，运行脚本可选三档壁纸磨砂和透光程度。
 - **点一下圆环刷新**。新版扫码脚本在支持交互的 Scriptable 中可直接获取 Mac 最近发送的读数。菜单分别显示组件运行、Mac 发送和手动刷新时间，方便[排查刷新延迟](iOS/README.md#只有手动刷新时才看到更新)。后台最早 5 分钟后刷新，实际时间由 iOS 决定。
-- **升级手机脚本**。用 [QuotaRingsGo.js](https://github.com/Brandon030722/QuotaRings/releases/download/v1.6.13/QuotaRingsGo.js) 覆盖手机上的同名文件即可保留配对。也可以先在 Mac 右键「检查更新…」，再用「连接手机… → iPhone → 隔空投送」发送新版。Mac 升级后仍需在 iPhone 保存脚本。
+- **升级手机脚本**。用 [QuotaRingsGo.js](https://github.com/Brandon030722/QuotaRings/releases/download/v1.6.14/QuotaRingsGo.js) 覆盖手机上的同名文件即可保留配对。也可以先在 Mac 右键「检查更新…」，再用「连接手机… → iPhone → 隔空投送」发送新版。Mac 升级后仍需在 iPhone 保存脚本。
 
 ## 桌面外观与同步
 
@@ -317,7 +315,7 @@ make package     # 生成 Mac 通用安装包和手机包，均在 .build 目录
 
 发布 Mac 更新时，使用持有发布密钥的 Mac 执行 `make package`，再执行 `make sign-update`。将 `QuotaRings-macOS.zip` 和同目录下的 `QuotaRings-macOS.zip.sig` 一同上传 GitHub Release，并在校验清单中列出两份文件。正式标签使用 `v主版本.次版本.修订号`，与安装器和应用的版本对应。更新器会核对 GitHub 上的 SHA-256、Ed25519 签名、应用标识和版本，缺少签名或验证失败会停止安装。
 
-发布 Windows 更新时，把 Windows 测试机验证过的 EXE 放到 `.build/`，执行 `.build/sign-update --windows 1.6.13 .build/QuotaRings-Windows.exe`，将版本参数换为实际的三段程序版本。把 EXE 与同名 `.sig` 一起加入发布和 SHA-256 清单。沿用旧 Windows 包时同时沿用它的签名。独立维护者首次用 `.build/sign-update --windows-public-key` 生成公钥，写入 `Windows/UpdateKey.txt`，并将 `Windows/DesktopUpdate.cs` 的仓库地址换为自己的地址后重新构建。
+发布 Windows 更新时，把 Windows 测试机验证过的 EXE 放到 `.build/`，执行 `.build/sign-update --windows 1.6.14 .build/QuotaRings-Windows.exe`，将版本参数换为实际的三段程序版本。把 EXE 与同名 `.sig` 一起加入发布和 SHA-256 清单。沿用旧 Windows 包时同时沿用它的签名。独立维护者首次用 `.build/sign-update --windows-public-key` 生成公钥，写入 `Windows/UpdateKey.txt`，并将 `Windows/DesktopUpdate.cs` 的仓库地址换为自己的地址后重新构建。
 
 签名工具从当前用户的 macOS 钥匙串读取发布密钥。独立维护分支的发布者可用 `make .build/sign-update` 编译工具，执行 `.build/sign-update --public-key` 创建或读取自己的签名密钥并输出公钥。首次打包前将公钥写入 `Info.plist` 的 `UpdatePublicKey`，并把 `Sources/MacUpdate.swift` 的仓库地址改为自己的仓库。已经安装的客户端仅信任内置公钥。
 
