@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/Brandon030722/QuotaRings/releases/latest"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/Brandon030722/QuotaRings?label=Release&color=36ad69&style=flat-square"></a>
-  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/Brandon030722/QuotaRings?label=License&color=228767&style=flat-square"></a>
+  <a href="LICENSE"><img alt="MIT + NO CLAUDE (MITNC-1.0)" src="https://img.shields.io/badge/License-MITNC--1.0-228767?style=flat-square"></a>
   <a href="https://github.com/Brandon030722/QuotaRings/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Brandon030722/QuotaRings/total?color=397cc7&label=Downloads&style=flat-square"></a>
   <a href="https://github.com/Brandon030722/QuotaRings/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/Brandon030722/QuotaRings?label=Activity&color=516578&style=flat-square"></a>
 </p>
@@ -296,7 +296,7 @@ Mac 版内置配对引导和手机脚本。右键桌面四环或点菜单栏圆�
 | Windows 应用内更新 | 内置公钥验证 [P-256 发布签名](https://github.com/Brandon030722/QuotaRings/releases/latest/download/QuotaRings-Windows.exe.sig)，并核对安装包 SHA-256 和程序版本。 |
 | Android 发布身份 | 使用 `apksigner verify --verbose --print-certs QuotaRings-Android.apk`，对照 [签名证书 SHA-256](Android/signing-cert.sha256)。 |
 | 手机同步 | Mac 和 Windows 使用 ChaCha20-Poly1305 加密，手机在本地验证消息并解密。中转服务可见网络地址、发送时间和随机频道名。[同步协议](iOS/Remote/Transport.swift) · [Android 解密](Android/src/app/quotarings/Relay.java) |
-| 项目许可 | 项目原创代码采用 [MIT](LICENSE)，允许修改、商用和再分发，须保留版权与许可声明。 |
+| 项目许可 | 维护者原创部分采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)，第 2 条列明了 Anthropic 等不获授权的对象。[PR #1 的贡献及第三方组件](THIRD_PARTY_NOTICES.md)保留原许可。 |
 
 APK 使用项目自签名证书。Mac 安装包采用本地临时签名，未经 Apple 公证。Windows 安装包未使用商业代码签名。上面的徽章对应构建结果、签名机制与协议实现。品牌图标和商标归各自权利人所有。Android 内含 [ZXing Core · Apache-2.0](Android/assets/ZXing-LICENSE.txt)，手机脚本内含 @noble/ciphers 的 MIT 声明。
 
