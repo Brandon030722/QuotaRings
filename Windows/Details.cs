@@ -15,7 +15,25 @@ namespace QuotaRings
         bool used, absolute;
         int range = 24;
         TextBlock countdown;
+        TextBlock countdown5h;
+        TextBlock countdownWeek;
         ScrollViewer detailList;
+
+        void UpdateSummaryCountdowns()
+        {
+            if (selected < 0 || page != "summary" || absolute) return;
+            var a = values[selected];
+            if (countdown != null)
+                countdown.Text = Clock(a, false) + " 后重置";
+            Meter m5, mW;
+            if (a.GetDualMeters(out m5, out mW))
+            {
+                if (countdown5h != null && m5.ResetAt.HasValue)
+                    countdown5h.Text = ClockFor(m5.ResetAt, m5.Value, false) + " 后重置";
+                if (countdownWeek != null && mW.ResetAt.HasValue)
+                    countdownWeek.Text = ClockFor(mW.ResetAt, mW.Value, false) + " 后重置";
+            }
+        }
 
         static Border Tap(UIElement child, Action action, bool active = false, bool round = false)
         {
@@ -77,6 +95,8 @@ namespace QuotaRings
             detailList = null;
             sheet.Children.Clear();
             countdown = null;
+            countdown5h = null;
+            countdownWeek = null;
             if (selected < 0) return;
             int i = selected;
             var source = slots[i];
@@ -101,7 +121,8 @@ namespace QuotaRings
             var refreshBtn = IconControl("refresh", () => Refresh(i), false, "立即刷新", 13);
             DockPanel.SetDock(refreshBtn, Dock.Left);
             footer.Children.Add(refreshBtn);
-            Right(footer, IconControl("more", () => MenuFor(inspector), false, "更多操作", 13));
+            Right(footer, IconControl("more", () => MenuFor(inspector, i), false, "更多操作", 13));
+            Right(footer, IconControl("settings", () => OpenStudio(0), false, "打开 Studio 控制台", 12.5), 4);
             if (a.Updated != 0)
             {
                 if (page == "trend")
@@ -164,6 +185,11 @@ namespace QuotaRings
                 }));
                 return stack;
             }
+            Meter m5, mW;
+            if (a.GetDualMeters(out m5, out mW))
+            {
+                return DualSummary(a, profile, i, m5, mW);
+            }
             var row = new DockPanel { Height = 98 };
             var ring = Dial(97, 7, used ? 1 - Level(a) : Level(a), true);
             var center = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -219,6 +245,107 @@ namespace QuotaRings
                 });
             }
             return stack;
+        }
+
+        static string FormatResetText(Meter m, bool showAbsolute)
+        {
+            if (!m.ResetAt.HasValue) return m.Value >= 100 ? "额度已满" : "—";
+            if (showAbsolute)
+                return DateTimeOffset.FromUnixTimeSeconds(m.ResetAt.Value).LocalDateTime.ToString("MM-dd HH:mm") + " 重置";
+            return ClockFor(m.ResetAt, m.Value, false) + " 后重置";
+        }
+
+        FrameworkElement DualSummary(Archive a, Profile profile, int i, Meter m5, Meter mW)
+        {
+            var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            double r5 = used ? 1.0 - m5.Value / 100.0 : m5.Value / 100.0;
+            double rW = used ? 1.0 - mW.Value / 100.0 : mW.Value / 100.0;
+            double v5 = used ? Math.Max(0, 100.0 - m5.Value) : m5.Value;
+            double vW = used ? Math.Max(0, 100.0 - mW.Value) : mW.Value;
+            string style = RingStyleCode;
+            bool unified = style == "B";
+            Brush c5 = HealthBrush(m5.Value / 100.0, true);
+            Brush cW = WeekBrush(mW.Value / 100.0, unified, true);
+
+            var row = new DockPanel { Height = 122 };
+            var ring = DualDial(96, 6.8, 5.2, 3.6, r5, rW, style, false, true);
+            var centerBox = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            var brand = Mark(profile.Icon());
+            brand.Width = brand.Height = 28;
+            if (style == "C") brand.Margin = new Thickness(0, 0, 0, 5);
+            centerBox.Children.Add(brand);
+            var modeHint = Label(used ? "已用" : "剩余", 10, Muted);
+            modeHint.TextAlignment = TextAlignment.Center;
+            modeHint.Margin = new Thickness(0, 1, 0, 0);
+            if (style != "C") centerBox.Children.Add(modeHint);
+            ring.Children.Add(centerBox);
+            var ringTap = Tap(ring, () => { used = !used; DrawDetails(); });
+            ringTap.CornerRadius = new CornerRadius(48);
+            ringTap.VerticalAlignment = VerticalAlignment.Center;
+            ringTap.ToolTip = "点击切换剩余 / 已用视角";
+            row.Children.Add(ringTap);
+
+            var fields = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
+            fields.Children.Add(DualMeterBlock("5 小时", v5, c5, m5, ref countdown5h));
+            var weekBlock = DualMeterBlock("每周", vW, cW, mW, ref countdownWeek);
+            weekBlock.Margin = new Thickness(0, 9, 0, 0);
+            fields.Children.Add(weekBlock);
+
+            string modelText = a.Model ?? (a.Models.Count > 0 ? "共用额度的模型" : profile.Name);
+            if (a.Models.Count > 0)
+            {
+                var modelRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                modelRow.Children.Add(Label(modelText, 11.5, Muted));
+                var chev = GlyphIcon("chevron", 9.5, Muted, 1.5);
+                chev.Margin = new Thickness(4, 0, 0, 0);
+                modelRow.Children.Add(chev);
+                var modelBtn = Tap(modelRow, () => Go("models"));
+                modelBtn.HorizontalAlignment = HorizontalAlignment.Left;
+                modelBtn.Margin = new Thickness(0, 6, 0, 0);
+                modelBtn.Padding = new Thickness(4, 1, 4, 1);
+                fields.Children.Add(modelBtn);
+            }
+            else
+            {
+                var ml = Label(modelText, 11.5, Muted);
+                ml.Margin = new Thickness(0, 6, 0, 0);
+                fields.Children.Add(ml);
+            }
+
+            row.Children.Add(fields);
+            stack.Children.Add(row);
+            return stack;
+        }
+
+        StackPanel DualMeterBlock(string title, double pct, Brush accent, Meter meter, ref TextBlock clockLabel)
+        {
+            var block = new StackPanel();
+            var head = new DockPanel();
+            var valText = Label(pct.ToString("0") + "%", 14.5, Brushes.White, true);
+            DockPanel.SetDock(valText, Dock.Right);
+            head.Children.Add(valText);
+
+            var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            left.Children.Add(new Ellipse { Width = 7, Height = 7, Fill = accent, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
+            left.Children.Add(Label(title, 12, White(235), true));
+            head.Children.Add(left);
+            block.Children.Add(head);
+
+            var barHost = new Grid { Height = 5, Margin = new Thickness(0, 4, 0, 3) };
+            barHost.Children.Add(new Border { Background = White(28), CornerRadius = new CornerRadius(2.5) });
+            double fillWidth = Math.Max(0, Math.Min(1.0, pct / 100.0)) * 212.0;
+            if (fillWidth > 0.5)
+                barHost.Children.Add(new Border { Background = accent, CornerRadius = new CornerRadius(2.5), HorizontalAlignment = HorizontalAlignment.Left, Width = Math.Max(5, fillWidth) });
+            block.Children.Add(barHost);
+
+            var sub = Label(FormatResetText(meter, absolute), 11, Muted);
+            clockLabel = sub;
+            var clockTap = Tap(sub, () => { absolute = !absolute; DrawDetails(); });
+            clockTap.HorizontalAlignment = HorizontalAlignment.Left;
+            clockTap.Padding = new Thickness(2, 0, 4, 0);
+            clockTap.CornerRadius = new CornerRadius(5);
+            block.Children.Add(clockTap);
+            return block;
         }
 
         ScrollViewer Scrollable(StackPanel list)

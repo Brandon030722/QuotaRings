@@ -130,7 +130,8 @@ namespace QuotaRings
         {
             var initial = prices.Lookup(model);
             var panel = new StackPanel { Margin = new Thickness(22, 16, 22, 20) };
-            var dialog = new Window { Owner=inspector, WindowStartupLocation=WindowStartupLocation.CenterOwner,
+            var ownerWin = inspector.IsVisible ? inspector : (studioWindow != null && studioWindow.IsVisible ? (Window)studioWindow : this);
+            var dialog = new Window { Owner=ownerWin, WindowStartupLocation=WindowStartupLocation.CenterOwner,
                 Width=392, SizeToContent=SizeToContent.Height, ResizeMode=ResizeMode.NoResize, ShowInTaskbar=false,
                 Title="Quota Rings · 自定义单价", Content=panel };
             FluentTheme.ApplyChrome(dialog);
