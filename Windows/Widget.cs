@@ -27,6 +27,8 @@ namespace QuotaRings
         public string RingStyle;
         public string RingMode;
         public string ReadoutMode;
+        public double? GlassOpacity;
+        public int? WidgetScale;
     }
 
     partial class Widget : Window
@@ -51,14 +53,16 @@ namespace QuotaRings
         long proxyStamp, nextPhoneCheck;
         string proxyModel, proxyId;
         PhoneSetupWindow phoneWindow;
+        QuickMenuWindow quickMenu;
+        StudioWindow studioWindow;
         System.Windows.Forms.NotifyIcon tray;
         System.Drawing.Icon trayIcon;
 
         internal string RingStyleCode => string.IsNullOrEmpty(options.RingStyle) ? "A" : options.RingStyle.ToUpperInvariant();
         internal string RingModeCode => string.IsNullOrEmpty(options.RingMode) ? "dual" : options.RingMode.ToLowerInvariant();
         internal string ReadoutModeCode => string.IsNullOrEmpty(options.ReadoutMode) ? "both" : options.ReadoutMode.ToLowerInvariant();
-        internal Profile[] SlotsSnapshot => slots;
-        internal Archive[] ValuesSnapshot => values;
+        internal double GlassOpacityValue => options.GlassOpacity.HasValue ? Math.Max(35.0, Math.Min(95.0, options.GlassOpacity.Value)) : 72.0;
+        internal int WidgetScaleValue => options.WidgetScale.HasValue ? Math.Max(80, Math.Min(125, options.WidgetScale.Value)) : 100;
 
         readonly UpdatePanel updates;
         bool exiting, trayPending, fullscreen, initialized;
@@ -93,8 +97,10 @@ namespace QuotaRings
                 Top = options.TopEdge.Value;
             }
             cardGlass = Attach(this, card, false);
+            cardGlass.SetGlassOpacity(GlassOpacityValue);
             ResizeMode = ResizeMode.CanMinimize;
             inspectorGlass = Attach(inspector, sheet, true, 20);
+            inspectorGlass.SetGlassOpacity(GlassOpacityValue);
             var defaults = new[] { Profile.Builtin("codex"), Profile.Builtin("gemini"),
                 Profile.Builtin("partner"), !demo && ClaudeStatus.Connected() ? Profile.Builtin("claude") : null };
             slots = demo ? defaults : Storage.Load("slots", defaults);
@@ -139,6 +145,8 @@ namespace QuotaRings
                 timer.Stop();
                 hold.Stop();
                 bubbleTimer.Stop();
+                quickMenu?.Close();
+                studioWindow?.Close();
                 phoneWindow?.Close();
                 if (tray != null)
                 {
@@ -161,7 +169,7 @@ namespace QuotaRings
             };
             inspector.KeyDown += Escape;
             KeyDown += Escape;
-            MouseRightButtonUp += delegate { MenuFor(this); };
+            MouseRightButtonUp += (s, e) => { MenuFor(this, SlotAt(e.GetPosition(card))); };
             MouseLeftButtonDown += BeginPress;
             MouseMove += MovePress;
             MouseLeftButtonUp += EndPress;
@@ -470,6 +478,7 @@ namespace QuotaRings
             }
             if (!demo) UpdateTrayTooltip();
             if (includeDetails) DrawDetails();
+            studioWindow?.SyncFromWidget();
         }
 
         void InitTray()
@@ -706,20 +715,6 @@ namespace QuotaRings
             display.Items.Add(Item("靠近屏幕边缘自动吸附", ToggleSnap, SnapEnabled));
             display.Items.Add(EdgeMenu());
             display.Items.Add(Item("加宽四环", () => { FinishAnimation(); options.Compact = !options.Compact; MoveTo(docked,false); }, !options.Compact));
-            var ringMenu = new MenuItem { Header = "内外双环样式" };
-            ringMenu.Items.Add(Item("方案 A · 双色健身环（外 5h / 内每周）", () => SetRingStyle("A"), RingStyleCode == "A"));
-            ringMenu.Items.Add(Item("方案 B · 统一健康色（外每周 / 内 5h）", () => SetRingStyle("B"), RingStyleCode == "B"));
-            ringMenu.Items.Add(Item("方案 C · 开放双弧仪表盘", () => SetRingStyle("C"), RingStyleCode == "C"));
-            ringMenu.Items.Add(Item("方案 D · 5 段刻度外环", () => SetRingStyle("D"), RingStyleCode == "D"));
-            ringMenu.Items.Add(new Separator());
-            ringMenu.Items.Add(Item("内外双环同时显示", () => SetRingMode("dual"), RingModeCode == "dual"));
-            ringMenu.Items.Add(Item("仅显示 5 小时", () => SetRingMode("5h"), RingModeCode == "5h"));
-            ringMenu.Items.Add(Item("仅显示每周", () => SetRingMode("week"), RingModeCode == "week"));
-            ringMenu.Items.Add(new Separator());
-            ringMenu.Items.Add(Item("主读数 · 双数值", () => SetReadoutMode("both"), ReadoutModeCode == "both"));
-            ringMenu.Items.Add(Item("主读数 · 自动较低", () => SetReadoutMode("low"), ReadoutModeCode == "low"));
-            ringMenu.Items.Add(Item("主读数 · 5h 优先", () => SetReadoutMode("5h"), ReadoutModeCode == "5h"));
-            display.Items.Add(ringMenu);
             menu.Items.Add(display);
             var preferences = new MenuItem { Header = "偏好设置" };
             preferences.Items.Add(Item("最近使用的模型排在首位", () => { options.Follow = !options.Follow; SaveView(); Follow(); Draw(); }, options.Follow));
@@ -733,21 +728,252 @@ namespace QuotaRings
             return menu;
         }
 
-        void MenuFor(Window owner)
+        void MenuFor(Window owner, int contextSlot = -1)
         {
-            var menu = BuildMenu(owner);
+            if (quickMenu != null)
+            {
+                try { quickMenu.Close(); } catch (Exception) { }
+                quickMenu = null;
+            }
+            int targetSlot = owner == inspector && selected >= 0 ? selected : contextSlot;
             popup = true;
-            menu.Closed += delegate { popup = false; };
-            if (owner != null) menu.PlacementTarget = owner;
-            menu.Placement = PlacementMode.MousePoint;
-            menu.IsOpen = true;
+            quickMenu = new QuickMenuWindow(this, targetSlot);
+            quickMenu.Closed += delegate { quickMenu = null; popup = false; };
+            quickMenu.ShowAtCursor();
         }
 
-        internal void SetRingStyle(string styleCode) { options.RingStyle = styleCode; SaveView(); Draw(); }
-        internal void SetRingMode(string modeCode) { options.RingMode = modeCode; SaveView(); Draw(); }
-        internal void SetReadoutMode(string modeCode) { options.ReadoutMode = modeCode; SaveView(); Draw(); }
-        internal void SetCompactMode(bool compact) { if (options.Compact == compact) return; FinishAnimation(); options.Compact = compact; MoveTo(docked, false); SaveView(); Draw(); }
-        internal void SetDockEdge(SnapEdge edge, bool animate = true) { FinishAnimation(); if (edge != SnapEdge.None) options.SnapEnabled = true; MoveTo(edge, animate); SaveView(); }
+        internal void OpenStudio(int initialTab = 0)
+        {
+            if (studioWindow != null)
+            {
+                studioWindow.SelectTab(initialTab);
+                if (studioWindow.WindowState == WindowState.Minimized) studioWindow.WindowState = WindowState.Normal;
+                studioWindow.SyncFromWidget();
+                studioWindow.Activate();
+                studioWindow.Focus();
+                return;
+            }
+            studioWindow = new StudioWindow(this, initialTab);
+            studioWindow.Closed += delegate { studioWindow = null; };
+            studioWindow.Show();
+            studioWindow.Activate();
+        }
+
+        // StudioWindow / QuickMenuWindow 统一状态读写接口
+        internal Profile[] SlotsSnapshot => slots;
+        internal Archive[] ValuesSnapshot => values;
+        internal string[] NoticesSnapshot => notices;
+        internal int[] OrderSnapshot => order;
+        internal RateBook PricesBook => prices;
+        internal Appearance AppearanceOptions => options;
+        internal SnapEdge CurrentDock => docked;
+        internal bool IsCompactMode => options.Compact;
+        internal bool IsTopmostMode => options.Top;
+        internal bool IsFollowMode => options.Follow;
+        internal bool IsSnapMode => SnapEnabled;
+        internal bool IsVerticalMode => Vertical;
+        internal bool IsDemoMode => demo;
+        internal bool IsOpeningReceipt => openingReceipt;
+        internal BubbleMode CurrentBubbleMode => Mode;
+
+        internal void SetRingStyle(string styleCode)
+        {
+            options.RingStyle = styleCode;
+            SaveView();
+            Draw();
+        }
+
+        internal void SetRingMode(string modeCode)
+        {
+            options.RingMode = modeCode;
+            SaveView();
+            Draw();
+        }
+
+        internal void SetReadoutMode(string modeCode)
+        {
+            options.ReadoutMode = modeCode;
+            SaveView();
+            Draw();
+        }
+
+        internal void SetGlassOpacity(double percent)
+        {
+            options.GlassOpacity = Math.Max(35.0, Math.Min(95.0, Math.Round(percent)));
+            cardGlass?.SetGlassOpacity(GlassOpacityValue);
+            inspectorGlass?.SetGlassOpacity(GlassOpacityValue);
+            SaveView();
+            studioWindow?.SyncFromWidget();
+        }
+
+        internal void SetCompactMode(bool compact)
+        {
+            if (options.Compact == compact) return;
+            FinishAnimation();
+            options.Compact = compact;
+            MoveTo(docked, false);
+            SaveView();
+            Draw();
+        }
+
+        internal void SetTopmostMode(bool top)
+        {
+            options.Top = top;
+            ApplyPriority();
+            SaveView();
+            studioWindow?.SyncFromWidget();
+        }
+
+        internal void SetFollowMode(bool follow)
+        {
+            options.Follow = follow;
+            SaveView();
+            Follow();
+            Draw();
+        }
+
+        internal void ToggleSnapMode()
+        {
+            ToggleSnap();
+            SaveView();
+            studioWindow?.SyncFromWidget();
+        }
+
+        internal void SetDockEdge(SnapEdge edge, bool animate = true)
+        {
+            FinishAnimation();
+            if (edge != SnapEdge.None) options.SnapEnabled = true;
+            MoveTo(edge, animate);
+            SaveView();
+            studioWindow?.SyncFromWidget();
+        }
+
+        internal void SetBubbleModeSetting(BubbleMode mode)
+        {
+            ClearBubbles();
+            options.Bubbles = mode.ToString().ToLowerInvariant();
+            Antigravity.ShowNames = mode == BubbleMode.Title;
+            SaveView();
+            studioWindow?.SyncFromWidget();
+        }
+
+        internal void PreviewBubbleAction()
+        {
+            if (Mode == BubbleMode.Off) return;
+            int index = selected >= 0 ? selected : order[0];
+            string source = slots[index]?.Icon() ?? "codex";
+            Enqueue(new TurnDone(source, values[index].Model ?? slots[index]?.Name ?? "Codex",
+                "示例 · 整理今日用量", DateTimeOffset.Now, Guid.NewGuid().ToString()));
+        }
+
+        internal void RefreshAllNow()
+        {
+            Array.Clear(next, 0, 4);
+            Tick();
+        }
+
+        internal void OpenReceiptAction() => OpenReceipt();
+        internal void OpenPhoneSyncAction() => OpenPhoneSync();
+        internal void ConnectClaudeAction() { ConnectClaude(); studioWindow?.SyncFromWidget(); }
+        internal void ConfigureSlotAction(int slotIndex) { Configure(slotIndex); studioWindow?.SyncFromWidget(); }
+        internal void ToggleVisibilityAction() { ToggleWidgetVisibility(); studioWindow?.SyncFromWidget(); }
+        internal void CheckUpdatesAction() => updates?.Check(true);
+
+        internal void MoveSlotToFirst(int slotIndex)
+        {
+            if (slotIndex < 0 || slotIndex >= 4 || slotIndex == 0) return;
+            var positions = (int[])order.Clone();
+            int pos = Array.IndexOf(positions, slotIndex);
+            if (pos <= 0) return;
+            Swap(positions, 0, pos);
+            var updated = positions.Select(idx => slots[idx]).ToArray();
+            if (!demo) Storage.Save("slots", updated);
+            Array.Copy(updated, slots, 4);
+            positions.Select(idx => values[idx]).ToArray().CopyTo(values, 0);
+            positions.Select(idx => notices[idx]).ToArray().CopyTo(notices, 0);
+            positions.Select(idx => next[idx]).ToArray().CopyTo(next, 0);
+            options.Follow = false;
+            SaveView();
+            Follow();
+            Draw();
+        }
+
+        internal void ClearSlotAction(int slotIndex)
+        {
+            if (slotIndex < 0 || slotIndex >= 4 || slots[slotIndex] == null) return;
+            if (MessageBox.Show($"断开「{slots[slotIndex].Name}」并保留历史记录？", Title, MessageBoxButton.YesNo) != MessageBoxResult.Yes)
+                return;
+            var revised = (Profile[])slots.Clone();
+            revised[slotIndex] = null;
+            if (!demo) Storage.Save("slots", revised);
+            slots[slotIndex] = null;
+            values[slotIndex] = new Archive();
+            notices[slotIndex] = null;
+            next[slotIndex] = 0;
+            if (selected == slotIndex) SelectSlot(-1);
+            Draw();
+        }
+
+        internal string GetTodayCostSummary()
+        {
+            double usd = 0, cny = 0;
+            bool any = false;
+            for (int i = 0; i < 4; i++)
+            {
+                if (slots[i] == null) continue;
+                var period = new SpendPeriod(values[i], prices, 1);
+                if (!period.HasRecords) continue;
+                any = true;
+                foreach (var m in period.Models)
+                {
+                    foreach (var amt in m.Spend.Amounts())
+                    {
+                        if (amt.Currency == "CNY") cny += amt.Value;
+                        else usd += amt.Value;
+                    }
+                }
+            }
+            if (!any) return "今日小票";
+            if (usd > 0 && cny > 0) return $"${usd:0.00} + ¥{cny:0.00}";
+            if (cny > 0) return $"¥{cny:0.00}";
+            if (usd > 0) return $"${usd:0.00}";
+            return "今日小票";
+        }
+
+        internal bool TryGetStartupState(out bool enabled)
+        {
+            enabled = false;
+            if (demo) return false;
+            try
+            {
+                enabled = Program.StartupEnabled(Program.StartupFile());
+                return true;
+            }
+            catch { return false; }
+        }
+
+        internal bool TrySetStartupState(bool enabled, out string errorMessage)
+        {
+            errorMessage = null;
+            if (demo) { errorMessage = "演示模式不可更改自启"; return false; }
+            try
+            {
+                Program.SetStartup(Program.StartupFile(), enabled);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+                return false;
+            }
+        }
+
+        internal void EditModelRateAction(string model)
+        {
+            if (string.IsNullOrWhiteSpace(model)) return;
+            EditRate(model);
+            studioWindow?.SyncFromWidget();
+        }
 
         const string BillingWriteFailure = "花费保存失败", ArchiveFailure = "无法读写本地数据";
         bool openingReceipt;
@@ -866,7 +1092,8 @@ namespace QuotaRings
         void Configure(int i)
         {
             SelectSlot(-1);
-            var form = new ProfileForm(slots[i]) { Owner = this };
+            var ownerWin = studioWindow != null && studioWindow.IsVisible ? (Window)studioWindow : this;
+            var form = new ProfileForm(slots[i]) { Owner = ownerWin };
             if (form.ShowDialog() != true) return;
             var updated = form.Result;
             try

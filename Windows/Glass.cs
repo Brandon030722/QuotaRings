@@ -168,6 +168,21 @@ namespace QuotaRings
             catch (Exception) { }
         }
 
+        public void SetGlassOpacity(double percent)
+        {
+            double p = Clamp(percent, 35.0, 95.0) / 100.0;
+            backdropLayer.Opacity = detail ? Clamp(p * 0.86, 0.30, 0.84) : Clamp(p, 0.35, 0.95);
+            byte a0 = (byte)Math.Round(Clamp((detail ? 192 : 66) * (0.45 + p * 0.85), 32, 232));
+            byte a1 = (byte)Math.Round(Clamp((detail ? 208 : 88) * (0.45 + p * 0.85), 42, 240));
+            byte a2 = (byte)Math.Round(Clamp((detail ? 218 : 106) * (0.45 + p * 0.85), 52, 246));
+            tintLayer.Background = new LinearGradientBrush(new GradientStopCollection
+            {
+                new GradientStop(Color.FromArgb(a0, 14, 20, 28), 0),
+                new GradientStop(Color.FromArgb(a1, 10, 16, 24), 0.55),
+                new GradientStop(Color.FromArgb(a2, 8, 13, 20), 1)
+            }, new Point(0, 0), new Point(1, 1));
+        }
+
         private static double Clamp(double value, double min, double max)
         {
             return value < min ? min : (value > max ? max : value);
@@ -307,6 +322,14 @@ namespace QuotaRings
                     break;
                 case "sync":
                     addPath("M 11.8,5.6 A 4.6,4.6 0 0 0 4.2,5.6 M 4.2,10.4 A 4.6,4.6 0 0 0 11.8,10.4 M 11.9,3.4 L 12.0,5.8 L 9.6,5.9 M 4.1,12.6 L 4.0,10.2 L 6.4,10.1", thickness * 0.9, false);
+                    break;
+                case "settings":
+                    addPath("M 2.5,4.2 H 13.5 M 2.5,8 H 13.5 M 2.5,11.8 H 13.5", thickness * 0.85, false);
+                    addPath("M 5.6,4.2 A 1.3,1.3 0 1 1 5.59,4.2 Z M 10.6,8 A 1.3,1.3 0 1 1 10.59,8 Z M 6.6,11.8 A 1.3,1.3 0 1 1 6.59,11.8 Z", 0, true);
+                    break;
+                case "bill":
+                    addPath("M 4,2.5 H 12 V 13.5 L 10.5,12.4 L 9,13.5 L 7,12.4 L 5.5,13.5 L 4,12.4 Z", thickness * 0.85, false);
+                    addPath("M 6,6 H 10 M 6,8.8 H 9.2", thickness * 0.85, false);
                     break;
             }
 
@@ -580,7 +603,7 @@ namespace QuotaRings
                 return dial;
             }
 
-            // Default: Scheme A (双色同心健身环)
+            // Default: Scheme A (Apple Watch 双色同心健身环)
             canvas.Children.Add(ArcElement(cx, cy, rOutStd, 0, 360, trackOuter, outerStroke));
             canvas.Children.Add(ArcElement(cx, cy, rInStd, 0, 360, trackInner, innerStroke));
             if (p5 > 0.004) canvas.Children.Add(ArcElement(cx, cy, rOutStd, 0, 360.0 * p5, c5, outerStroke));

@@ -234,6 +234,7 @@ namespace QuotaRings
                 phoneEncoder.Save(file);
             phonePreview.Close();
 
+            // Render our new Dual-Ring Widget, Dual-Ring Inspector, Dark-Glass QuickMenu, and Live2D-Style Studio Console
             var dualDemo = new Archive
             {
                 Updated = Sources.Now,
@@ -280,6 +281,7 @@ namespace QuotaRings
                     new Meter { Name = "每周", Value = 48, ResetAt = Sources.Now + 240000 }
                 }
             };
+
             widget.SetDockEdge(SnapEdge.None, false);
             widget.SetCompactMode(false);
             widget.SetRingStyle("A");
@@ -299,6 +301,70 @@ namespace QuotaRings
             diEnc.Frames.Add(BitmapFrame.Create(diBmp));
             using (var file = File.Create(Path.Combine(Path.GetDirectoryName(output), "Windows-dual-inspector.png")))
                 diEnc.Save(file);
+
+            var qm = new QuickMenuWindow(widget, 1);
+            qm.Left = 100; qm.Top = 100;
+            qm.Show();
+            qm.UpdateLayout();
+            var qmBmp = new RenderTargetBitmap((int)Math.Ceiling(qm.ActualWidth), (int)Math.Ceiling(qm.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+            qmBmp.Render(qm);
+            var qmEnc = new PngBitmapEncoder();
+            qmEnc.Frames.Add(BitmapFrame.Create(qmBmp));
+            using (var file = File.Create(Path.Combine(Path.GetDirectoryName(output), "Windows-quickmenu.png")))
+                qmEnc.Save(file);
+            qm.Close();
+
+            // Re-populate all 4 dual-ring demo slots before rendering Studio Console preview
+            widget.ValuesSnapshot[0] = new Archive
+            {
+                Updated = Sources.Now, Unit = "%", Label = "5 小时", Value = 78,
+                Meters = new System.Collections.Generic.List<Meter>
+                {
+                    new Meter { Name = "5 小时", Value = 78, ResetAt = Sources.Now + 11200 },
+                    new Meter { Name = "每周", Value = 64, ResetAt = Sources.Now + 180000 }
+                }
+            };
+            widget.ValuesSnapshot[1] = dualDemo;
+            widget.ValuesSnapshot[2] = new Archive
+            {
+                Updated = Sources.Now, Unit = "%", Label = "每周", Value = 97,
+                Meters = new System.Collections.Generic.List<Meter>
+                {
+                    new Meter { Name = "5 小时", Value = 100, ResetAt = null },
+                    new Meter { Name = "每周", Value = 97, ResetAt = Sources.Now + 420000 }
+                }
+            };
+            widget.SlotsSnapshot[3] = Profile.Builtin("claude");
+            widget.ValuesSnapshot[3] = new Archive
+            {
+                Updated = Sources.Now, Unit = "%", Label = "5 小时", Value = 14,
+                Meters = new System.Collections.Generic.List<Meter>
+                {
+                    new Meter { Name = "5 小时", Value = 14, ResetAt = Sources.Now + 4800 },
+                    new Meter { Name = "每周", Value = 48, ResetAt = Sources.Now + 240000 }
+                }
+            };
+
+            var studio = new StudioWindow(widget, 0);
+            studio.Show();
+            studio.UpdateLayout();
+            var stContent = (FrameworkElement)studio.Content;
+            var stBmp = new RenderTargetBitmap((int)Math.Ceiling(stContent.ActualWidth), (int)Math.Ceiling(stContent.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+            stBmp.Render(stContent);
+            var stEnc = new PngBitmapEncoder();
+            stEnc.Frames.Add(BitmapFrame.Create(stBmp));
+            using (var file = File.Create(Path.Combine(Path.GetDirectoryName(output), "Windows-studio-display.png")))
+                stEnc.Save(file);
+
+            studio.SelectTab(1);
+            studio.UpdateLayout();
+            var stBmp2 = new RenderTargetBitmap((int)Math.Ceiling(stContent.ActualWidth), (int)Math.Ceiling(stContent.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+            stBmp2.Render(stContent);
+            var stEnc2 = new PngBitmapEncoder();
+            stEnc2.Frames.Add(BitmapFrame.Create(stBmp2));
+            using (var file = File.Create(Path.Combine(Path.GetDirectoryName(output), "Windows-studio-sources.png")))
+                stEnc2.Save(file);
+            studio.Close();
 
             ValidateEdgeClamp(widget);
             widget.Close();

@@ -121,7 +121,8 @@ namespace QuotaRings
             var refreshBtn = IconControl("refresh", () => Refresh(i), false, "立即刷新", 13);
             DockPanel.SetDock(refreshBtn, Dock.Left);
             footer.Children.Add(refreshBtn);
-            Right(footer, IconControl("more", () => MenuFor(inspector), false, "更多操作", 13));
+            Right(footer, IconControl("more", () => MenuFor(inspector, i), false, "更多操作", 13));
+            Right(footer, IconControl("settings", () => OpenStudio(0), false, "打开 Studio 控制台", 12.5), 4);
             if (a.Updated != 0)
             {
                 if (page == "trend")
