@@ -24,12 +24,15 @@ namespace QuotaRings
         public string Bubbles, Dock;
         public bool? SnapEnabled;
         public double? Left, TopEdge;
+        public string RingStyle;
+        public string RingMode;
+        public string ReadoutMode;
     }
 
     partial class Widget : Window
     {
         readonly Canvas card = new Canvas { Background = Brushes.Transparent };
-        readonly Window inspector = new Window { Width = 366, Height = 320, ShowInTaskbar = false, Title = "Quota Rings · 详情" };
+        readonly Window inspector = new Window { Width = 380, Height = 336, ShowInTaskbar = false, Title = "Quota Rings · 详情" };
         readonly Grid sheet = new Grid { Margin = new Thickness(19, 16, 19, 13) };
         readonly GlassSurface cardGlass;
         readonly GlassSurface inspectorGlass;
@@ -50,6 +53,12 @@ namespace QuotaRings
         PhoneSetupWindow phoneWindow;
         System.Windows.Forms.NotifyIcon tray;
         System.Drawing.Icon trayIcon;
+
+        internal string RingStyleCode => string.IsNullOrEmpty(options.RingStyle) ? "A" : options.RingStyle.ToUpperInvariant();
+        internal string RingModeCode => string.IsNullOrEmpty(options.RingMode) ? "dual" : options.RingMode.ToLowerInvariant();
+        internal string ReadoutModeCode => string.IsNullOrEmpty(options.ReadoutMode) ? "both" : options.ReadoutMode.ToLowerInvariant();
+        internal Profile[] SlotsSnapshot => slots;
+        internal Archive[] ValuesSnapshot => values;
 
         readonly UpdatePanel updates;
         bool exiting, trayPending, fullscreen, initialized;
@@ -285,57 +294,160 @@ namespace QuotaRings
 
         static string Clock(Archive value, bool small)
         {
-            if (!value.ResetAt.HasValue) return value.Value == 100 ? "已满" : "—";
-            var t = TimeSpan.FromSeconds(Math.Max(0, value.ResetAt.Value - Sources.Now));
+            return ClockFor(value.ResetAt, value.Value, small);
+        }
+
+        internal static string ClockFor(long? resetAt, double value, bool small)
+        {
+            if (!resetAt.HasValue) return value >= 100 ? "已满" : "—";
+            var t = TimeSpan.FromSeconds(Math.Max(0, resetAt.Value - Sources.Now));
             if (t.TotalSeconds == 0) return "待更新";
             if (small) return t.Days > 0 ? $"{t.Days}天{t.Hours}时" : t.Hours > 0 ? $"{t.Hours}时{t.Minutes}分" :
                 t.Minutes > 0 ? $"{t.Minutes}分" : $"{t.Seconds}秒";
             return (t.Days > 0 ? $"{t.Days}天 " : "") + t.ToString(@"hh\:mm\:ss");
         }
 
+        internal static UIElement BuildDualReadout(Meter m5, Meter mW, string ringStyle, string readoutMode, bool wide)
+        {
+            if (readoutMode == "low")
+            {
+                double low = Math.Min(m5.Value, mW.Value);
+                var lbl = Label(low.ToString("0") + "%", wide ? 16 : 10.5, White(244), true);
+                lbl.Effect = TextShadow();
+                return lbl;
+            }
+            if (readoutMode == "5h")
+            {
+                var lbl = Label(m5.Value.ToString("0") + "%", wide ? 16 : 10.5, White(244), true);
+                lbl.Effect = TextShadow();
+                return lbl;
+            }
+            if (!wide)
+            {
+                var compactLbl = Label($"{m5.Value:0}/{mW.Value:0}", 10, White(242), true);
+                compactLbl.Effect = TextShadow();
+                return compactLbl;
+            }
+            bool unified = ringStyle == "B";
+            Brush c5 = HealthBrush(m5.Value / 100.0);
+            Brush cW = WeekBrush(mW.Value / 100.0, unified);
+            var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            row.Children.Add(new System.Windows.Shapes.Ellipse { Width = 5.5, Height = 5.5, Fill = c5, Margin = new Thickness(0, 1, 3, 0), VerticalAlignment = VerticalAlignment.Center });
+            var n5 = Label(m5.Value.ToString("0"), 13.5, White(248), true);
+            n5.Effect = TextShadow();
+            row.Children.Add(n5);
+            var sep = Label(" / ", 11, White(128));
+            sep.Effect = TextShadow();
+            row.Children.Add(sep);
+            row.Children.Add(new System.Windows.Shapes.Ellipse { Width = 5.5, Height = 5.5, Fill = cW, Margin = new Thickness(0, 1, 3, 0), VerticalAlignment = VerticalAlignment.Center });
+            var nW = Label(mW.Value.ToString("0"), 12.5, White(224), true);
+            nW.Effect = TextShadow();
+            row.Children.Add(nW);
+            return row;
+        }
+
+        internal static Grid BuildSlotDial(Profile p, Archive a, string ringStyle, string ringMode, bool wide, bool showTime, out bool isDual, out Meter m5, out Meter mW)
+        {
+            isDual = false;
+            m5 = null;
+            mW = null;
+            double diameter = wide ? 60.5 : 40.5;
+            bool hasDual = a != null && a.Updated > 0 && a.GetDualMeters(out m5, out mW);
+            Grid dial;
+            if (hasDual && ringMode == "dual")
+            {
+                isDual = true;
+                dial = DualDial(diameter, wide ? 4.9 : 3.3, wide ? 3.7 : 2.5, wide ? 2.5 : 1.9,
+                    m5.Value / 100.0, mW.Value / 100.0, ringStyle, !wide, false);
+            }
+            else
+            {
+                double level = Level(a);
+                if (hasDual && ringMode == "5h") level = m5.Value / 100.0;
+                else if (hasDual && ringMode == "week") level = mW.Value / 100.0;
+                dial = Dial(wide ? 58.95 : 39.3, wide ? 5.85 : 3.9, level);
+            }
+            var icon = Mark(showTime ? "clock" : p?.Icon() ?? "add");
+            double iconSize = isDual ? (wide ? 22.5 : 14.5) : (wide ? 36 : 24);
+            icon.Width = icon.Height = iconSize;
+            if (isDual && ringStyle == "C" && wide) icon.Margin = new Thickness(0, 0, 0, 4);
+            if (p == null) icon.Opacity = 0;
+            if (a.Updated == 0 && p != null) icon.Opacity = .52;
+            dial.Children.Add(icon);
+            return dial;
+        }
+
         void Draw(bool includeDetails = true)
         {
             card.Children.Clear();
+            string rStyle = RingStyleCode;
+            string rMode = RingModeCode;
+            string readMode = ReadoutModeCode;
             for (int column = 0; column < 4; column++)
             {
                 int i = order[column];
                 var p = slots[i];
                 var a = values[i];
                 bool wide = !options.Compact;
-                double width = wide ? 90 : 48, diameter = wide ? 58.95 : 39.3;
+                double width = wide ? 90 : 48;
                 double rowTop = EdgeSnap.Mix(5,column*Height/4,portrait);
                 double center = EdgeSnap.Mix(wide ? 51.5 : 41.3,RowCenter(column),portrait) - rowTop;
                 double foldAmount = Math.Sin(Math.PI*portrait);
                 bool stale = notices[i] != null || a.ResetAt <= Sources.Now;
                 string hint = p?.Name ?? "添加来源";
+                bool showTime = comparing && a.Unit == "%" && a.Updated != 0;
+                bool isDual; Meter m5, mW;
+                var dial = BuildSlotDial(p, a, rStyle, rMode, wide, showTime, out isDual, out m5, out mW);
+                double diameter = dial.Width;
+                if (isDual)
+                    hint += $" · 5小时 {m5.Value:0}% / 每周 {mW.Value:0}%";
                 var hit = new Canvas { Width = width, Height = EdgeSnap.Mix(Height-10,Height/4,portrait), Background = Brushes.Transparent,
                     Cursor = Cursors.Hand, ToolTip = hint + (notices[i] == null ? "" : " · " + notices[i]) };
-                var dial = Dial(diameter, wide ? 5.85 : 3.9, Level(a));
                 dial.RenderTransformOrigin = new Point(.5, .5);
                 var scale = new ScaleTransform(1, 1);
                 var lift = new TranslateTransform();
                 var transform = new TransformGroup();
                 transform.Children.Add(scale); transform.Children.Add(lift);
                 dial.RenderTransform = transform;
-                bool showTime = comparing && a.Unit == "%" && a.Updated != 0;
-                var icon = Mark(showTime ? "clock" : p?.Icon() ?? "add");
-                if (!wide) icon.Width = icon.Height = 24;
-                if (p == null) icon.Opacity = 0;
-                if (a.Updated == 0 && p != null) icon.Opacity = .52;
-                dial.Children.Add(icon);
+                var icon = dial.Children[dial.Children.Count - 1];
                 Place(hit, dial, (width - diameter) / 2, center - diameter / 2);
-                string text = a.Updated == 0 ? "" : showTime ? Clock(a, true) : a.Display();
-                var number = Label(text, wide ? 16.5 : 10.5, White(244), true);
-                number.Effect = TextShadow();
-                var box = new Viewbox { Width = width - 2, Height = wide ? 21 : 15, Child = number,
+
+                UIElement readoutEl;
+                if (a.Updated == 0)
+                {
+                    readoutEl = Label("", wide ? 16.5 : 10.5, White(244), true);
+                }
+                else if (showTime)
+                {
+                    string tText = isDual
+                        ? ClockFor(m5.ResetAt, m5.Value, true) + "·" + ClockFor(mW.ResetAt, mW.Value, true)
+                        : Clock(a, true);
+                    var num = Label(tText, wide ? 13 : 9.5, White(244), true);
+                    num.Effect = TextShadow();
+                    readoutEl = num;
+                }
+                else if (isDual)
+                {
+                    readoutEl = BuildDualReadout(m5, mW, rStyle, readMode, wide);
+                }
+                else
+                {
+                    string singleText = a.Display();
+                    if (m5 != null && rMode == "5h") singleText = m5.Value.ToString("0") + "%";
+                    else if (mW != null && rMode == "week") singleText = mW.Value.ToString("0") + "%";
+                    var num = Label(singleText, wide ? 16.5 : 10.5, White(244), true);
+                    num.Effect = TextShadow();
+                    readoutEl = num;
+                }
+                var box = new Viewbox { Width = width - 2, Height = wide ? 21 : 15, Child = readoutEl,
                     StretchDirection = StretchDirection.DownOnly };
                 box.Opacity = 1 - EdgeSnap.Smooth((foldAmount-.2)/.54);
                 Place(hit, box, 1, center + EdgeSnap.Mix(wide ? 35 : 27,wide ? 30 : 19.5,portrait));
-                if (stale) { dial.Opacity = .58; number.Opacity = .62; }
+                if (stale) { dial.Opacity = .58; box.Opacity *= .68; }
                 string shortName = p == null ? "添加来源" :
                     p.Icon() == "codex" ? "Codex" : p.Icon() == "gemini" ? "Gemini" :
                     p.Icon() == "partner" ? "Claude/GPT" : p.Icon() == "claude" ? "Claude" : p.Name;
-                string periodTag = p != null && a.Updated > 0 && !string.IsNullOrEmpty(a.Label)
+                string periodTag = p != null && a.Updated > 0 && !isDual && !string.IsNullOrEmpty(a.Label)
                     ? " · " + (a.Label == "5 小时" ? "5h" : a.Label)
                     : "";
                 var caption = Label(shortName + periodTag, 10.5, White(228));
@@ -594,6 +706,20 @@ namespace QuotaRings
             display.Items.Add(Item("靠近屏幕边缘自动吸附", ToggleSnap, SnapEnabled));
             display.Items.Add(EdgeMenu());
             display.Items.Add(Item("加宽四环", () => { FinishAnimation(); options.Compact = !options.Compact; MoveTo(docked,false); }, !options.Compact));
+            var ringMenu = new MenuItem { Header = "内外双环样式" };
+            ringMenu.Items.Add(Item("方案 A · 双色健身环（外 5h / 内每周）", () => SetRingStyle("A"), RingStyleCode == "A"));
+            ringMenu.Items.Add(Item("方案 B · 统一健康色（外每周 / 内 5h）", () => SetRingStyle("B"), RingStyleCode == "B"));
+            ringMenu.Items.Add(Item("方案 C · 开放双弧仪表盘", () => SetRingStyle("C"), RingStyleCode == "C"));
+            ringMenu.Items.Add(Item("方案 D · 5 段刻度外环", () => SetRingStyle("D"), RingStyleCode == "D"));
+            ringMenu.Items.Add(new Separator());
+            ringMenu.Items.Add(Item("内外双环同时显示", () => SetRingMode("dual"), RingModeCode == "dual"));
+            ringMenu.Items.Add(Item("仅显示 5 小时", () => SetRingMode("5h"), RingModeCode == "5h"));
+            ringMenu.Items.Add(Item("仅显示每周", () => SetRingMode("week"), RingModeCode == "week"));
+            ringMenu.Items.Add(new Separator());
+            ringMenu.Items.Add(Item("主读数 · 双数值", () => SetReadoutMode("both"), ReadoutModeCode == "both"));
+            ringMenu.Items.Add(Item("主读数 · 自动较低", () => SetReadoutMode("low"), ReadoutModeCode == "low"));
+            ringMenu.Items.Add(Item("主读数 · 5h 优先", () => SetReadoutMode("5h"), ReadoutModeCode == "5h"));
+            display.Items.Add(ringMenu);
             menu.Items.Add(display);
             var preferences = new MenuItem { Header = "偏好设置" };
             preferences.Items.Add(Item("最近使用的模型排在首位", () => { options.Follow = !options.Follow; SaveView(); Follow(); Draw(); }, options.Follow));
@@ -616,6 +742,12 @@ namespace QuotaRings
             menu.Placement = PlacementMode.MousePoint;
             menu.IsOpen = true;
         }
+
+        internal void SetRingStyle(string styleCode) { options.RingStyle = styleCode; SaveView(); Draw(); }
+        internal void SetRingMode(string modeCode) { options.RingMode = modeCode; SaveView(); Draw(); }
+        internal void SetReadoutMode(string modeCode) { options.ReadoutMode = modeCode; SaveView(); Draw(); }
+        internal void SetCompactMode(bool compact) { if (options.Compact == compact) return; FinishAnimation(); options.Compact = compact; MoveTo(docked, false); SaveView(); Draw(); }
+        internal void SetDockEdge(SnapEdge edge, bool animate = true) { FinishAnimation(); if (edge != SnapEdge.None) options.SnapEnabled = true; MoveTo(edge, animate); SaveView(); }
 
         const string BillingWriteFailure = "花费保存失败", ArchiveFailure = "无法读写本地数据";
         bool openingReceipt;
@@ -799,8 +931,7 @@ namespace QuotaRings
             for (int i = 0; i < 4; i++)
                 if (slots[i] != null && Sources.Now >= next[i]) Refresh(i);
             if (comparing) Draw();
-            if (selected >= 0 && page == "summary" && countdown != null && !absolute)
-                countdown.Text = Clock(values[selected], false) + " 后重置";
+            UpdateSummaryCountdowns();
         }
 
         async void Refresh(int index)

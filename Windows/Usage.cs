@@ -195,6 +195,38 @@ namespace QuotaRings
             Reset = ResetAt.HasValue ? DateTimeOffset.FromUnixTimeSeconds(ResetAt.Value).LocalDateTime.ToString("MM-dd HH:mm") : null;
         }
 
+        public bool GetDualMeters(out Meter fiveHour, out Meter weekly)
+        {
+            Meter m5 = null;
+            Meter mW = null;
+            if (Unit != "%" || Meters == null || Meters.Count < 2)
+            {
+                fiveHour = null;
+                weekly = null;
+                return false;
+            }
+            foreach (var m in Meters)
+            {
+                if (m == null || string.IsNullOrEmpty(m.Name)) continue;
+                if (m5 == null && (m.Name.Contains("5") || m.Name.Contains("小时") || m.Name == "主要额度"))
+                    m5 = m;
+                else if (mW == null && (m.Name.Contains("周") || m.Name == "次要额度"))
+                    mW = m;
+            }
+            if (m5 == null || mW == null)
+            {
+                var ordered = Meters.Where(m => m != null).ToList();
+                if (ordered.Count >= 2)
+                {
+                    if (m5 == null) m5 = ordered.FirstOrDefault(m => m != mW);
+                    if (mW == null) mW = ordered.FirstOrDefault(m => m != m5);
+                }
+            }
+            fiveHour = m5;
+            weekly = mW;
+            return fiveHour != null && weekly != null;
+        }
+
         public string Display()
         {
             if (Updated == 0) return "—";
