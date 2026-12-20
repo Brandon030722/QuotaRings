@@ -185,7 +185,23 @@ namespace QuotaRings
 
         public static readonly Brush Green = CreateFrozenBrush(59, 219, 99);
         public static readonly Brush Mint = CreateFrozenBrush(90, 232, 148);
+        public static readonly Brush Sky = CreateFrozenBrush(56, 189, 248);
+        public static readonly Brush Amber = CreateFrozenBrush(245, 183, 49);
+        public static readonly Brush Coral = CreateFrozenBrush(255, 91, 82);
         public static readonly Brush Muted = White(184);
+
+        public static Brush HealthBrush(double proportion, bool detail = false)
+        {
+            return proportion > 0.25 ? (detail ? Mint : Green) :
+                proportion > 0.12 ? Amber : Coral;
+        }
+
+        public static Brush WeekBrush(double proportion, bool unifiedHealth, bool detail = false)
+        {
+            if (unifiedHealth) return HealthBrush(proportion, detail);
+            return proportion > 0.25 ? Sky :
+                proportion > 0.12 ? Amber : Coral;
+        }
 
         private static readonly DropShadowEffect TextShadowEffect = CreateTextShadow();
 
@@ -403,13 +419,55 @@ namespace QuotaRings
             return new GlassSurface(panel, detail, radius, backdropBrush, backdropLayer, tintLayer, sheenLayer, innerRimLayer, rimLayer);
         }
 
+        static double Clamp01(double v) => v < 0 ? 0 : (v > 1 ? 1 : v);
+
+        static Point Polar(double cx, double cy, double r, double deg)
+        {
+            double rad = (deg - 90.0) * Math.PI / 180.0;
+            return new Point(cx + r * Math.Cos(rad), cy + r * Math.Sin(rad));
+        }
+
+        static UIElement ArcElement(double cx, double cy, double r, double startDeg, double sweepDeg, Brush stroke, double thickness, double opacity = 1.0)
+        {
+            if (sweepDeg >= 359.5)
+            {
+                double d = r * 2.0 + thickness;
+                var el = new Ellipse
+                {
+                    Width = d,
+                    Height = d,
+                    Stroke = stroke,
+                    StrokeThickness = thickness,
+                    Opacity = opacity
+                };
+                Canvas.SetLeft(el, cx - d / 2.0);
+                Canvas.SetTop(el, cy - d / 2.0);
+                return el;
+            }
+            var start = Polar(cx, cy, r, startDeg);
+            var end = Polar(cx, cy, r, startDeg + sweepDeg);
+            var fig = new PathFigure { StartPoint = start, IsClosed = false };
+            fig.Segments.Add(new ArcSegment(end, new Size(r, r), 0, sweepDeg > 180.0, SweepDirection.Clockwise, true));
+            var geo = new PathGeometry();
+            geo.Figures.Add(fig);
+            return new System.Windows.Shapes.Path
+            {
+                Data = geo,
+                Stroke = stroke,
+                StrokeThickness = thickness,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                Opacity = opacity
+            };
+        }
+
         public static Grid Dial(double size, double stroke, double proportion, bool detail = false)
         {
             var dial = new Grid { Width = size, Height = size };
             dial.Children.Add(new Ellipse { Stroke = White(detail ? (byte)54 : (byte)46), StrokeThickness = stroke });
+            proportion = Clamp01(proportion);
             if (proportion <= 0) return dial;
-            var brush = proportion > .2 ? (detail ? Mint : Green) :
-                proportion > .1 ? Brushes.Gold : Brushes.Tomato;
+            var brush = HealthBrush(proportion, detail);
             if (proportion >= 1)
             {
                 dial.Children.Add(new Ellipse { Stroke = brush, StrokeThickness = stroke });
@@ -430,6 +488,103 @@ namespace QuotaRings
                 StrokeStartLineCap = PenLineCap.Round,
                 StrokeEndLineCap = PenLineCap.Round
             });
+            return dial;
+        }
+
+        // 同心内外双环渲染器：支持方案 A（双色健身）、B（统一健康）、C（开放仪表盘）、D（5 段刻度外环）
+        public static Grid DualDial(double size, double outerStroke, double innerStroke, double gap,
+            double fiveHourRatio, double weeklyRatio, string styleCode, bool compact = false, bool detail = false)
+        {
+            var dial = new Grid { Width = size, Height = size };
+            var canvas = new Canvas { Width = size, Height = size };
+            dial.Children.Add(canvas);
+
+            double cx = size / 2.0;
+            double cy = size / 2.0;
+            double p5 = Clamp01(fiveHourRatio);
+            double pW = Clamp01(weeklyRatio);
+            string st = string.IsNullOrEmpty(styleCode) ? "A" : styleCode.ToUpperInvariant();
+
+            Brush trackOuter = White(detail ? (byte)48 : (byte)44);
+            Brush trackInner = White(detail ? (byte)34 : (byte)30);
+
+            if (st == "B")
+            {
+                double eq = (outerStroke + innerStroke) * 0.5;
+                double rOut = size / 2.0 - eq / 2.0 - 0.5;
+                double rIn = Math.Max(4.0, rOut - eq - gap);
+                canvas.Children.Add(ArcElement(cx, cy, rOut, 0, 360, trackOuter, eq));
+                canvas.Children.Add(ArcElement(cx, cy, rIn, 0, 360, trackInner, eq));
+                if (pW > 0.004)
+                    canvas.Children.Add(ArcElement(cx, cy, rOut, 0, 360.0 * pW, HealthBrush(pW, detail), eq, 0.64));
+                if (p5 > 0.004)
+                    canvas.Children.Add(ArcElement(cx, cy, rIn, 0, 360.0 * p5, HealthBrush(p5, detail), eq, 1.0));
+                if (p5 > 0.02 && p5 < 0.99)
+                {
+                    var tip = Polar(cx, cy, rIn, 360.0 * p5);
+                    double dotR = compact ? 1.7 : (detail ? 3.0 : 2.2);
+                    var dot = new Ellipse { Width = dotR * 2, Height = dotR * 2, Fill = Brushes.White };
+                    Canvas.SetLeft(dot, tip.X - dotR);
+                    Canvas.SetTop(dot, tip.Y - dotR);
+                    canvas.Children.Add(dot);
+                }
+                return dial;
+            }
+
+            double rOutStd = size / 2.0 - outerStroke / 2.0 - 0.5;
+            double rInStd = Math.Max(4.0, rOutStd - outerStroke / 2.0 - gap - innerStroke / 2.0);
+            Brush c5 = HealthBrush(p5, detail);
+            Brush cW = WeekBrush(pW, false, detail);
+
+            if (st == "C")
+            {
+                const double start = 234.0;
+                const double span = 252.0;
+                canvas.Children.Add(ArcElement(cx, cy, rOutStd, start, span, trackOuter, outerStroke));
+                canvas.Children.Add(ArcElement(cx, cy, rInStd, start, span, trackInner, innerStroke));
+                if (p5 > 0.004) canvas.Children.Add(ArcElement(cx, cy, rOutStd, start, span * p5, c5, outerStroke));
+                if (pW > 0.004) canvas.Children.Add(ArcElement(cx, cy, rInStd, start, span * pW, cW, innerStroke));
+                if (!compact)
+                {
+                    var tag = new TextBlock
+                    {
+                        Text = "5H·周",
+                        FontSize = detail ? 10.5 : 7.8,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = White(228),
+                        Width = size,
+                        TextAlignment = TextAlignment.Center
+                    };
+                    Canvas.SetLeft(tag, 0);
+                    Canvas.SetTop(tag, size - (detail ? 15.5 : 10.8));
+                    canvas.Children.Add(tag);
+                }
+                return dial;
+            }
+
+            if (st == "D")
+            {
+                const int segs = 5;
+                const double gapDeg = 10.0;
+                const double segSpan = (360.0 - segs * gapDeg) / segs;
+                for (int k = 0; k < segs; k++)
+                {
+                    double sDeg = k * (segSpan + gapDeg) + gapDeg / 2.0;
+                    canvas.Children.Add(ArcElement(cx, cy, rOutStd, sDeg, segSpan, trackOuter, outerStroke));
+                    double fill = Clamp01((p5 * 100.0 - k * 20.0) / 20.0);
+                    if (fill > 0.02)
+                        canvas.Children.Add(ArcElement(cx, cy, rOutStd, sDeg, segSpan * fill, c5, outerStroke));
+                }
+                canvas.Children.Add(ArcElement(cx, cy, rInStd, 0, 360, trackInner, innerStroke));
+                if (pW > 0.004) canvas.Children.Add(ArcElement(cx, cy, rInStd, 0, 360.0 * pW, cW, innerStroke));
+                return dial;
+            }
+
+            // Default: Scheme A (双色同心健身环)
+            canvas.Children.Add(ArcElement(cx, cy, rOutStd, 0, 360, trackOuter, outerStroke));
+            canvas.Children.Add(ArcElement(cx, cy, rInStd, 0, 360, trackInner, innerStroke));
+            if (p5 > 0.004) canvas.Children.Add(ArcElement(cx, cy, rOutStd, 0, 360.0 * p5, c5, outerStroke));
+            if (pW > 0.004) canvas.Children.Add(ArcElement(cx, cy, rInStd, 0, 360.0 * pW, cW, innerStroke));
             return dial;
         }
 

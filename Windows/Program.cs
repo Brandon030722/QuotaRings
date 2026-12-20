@@ -233,6 +233,73 @@ namespace QuotaRings
             using (var file = File.Create(Path.Combine(Path.GetDirectoryName(output), "Windows-phone.png")))
                 phoneEncoder.Save(file);
             phonePreview.Close();
+
+            var dualDemo = new Archive
+            {
+                Updated = Sources.Now,
+                Unit = "%",
+                Label = "每周",
+                Model = "Gemini Neon (XHigh)",
+                Value = 24,
+                ResetAt = Sources.Now + 21420,
+                Reset = DateTime.Now.AddSeconds(21420).ToString("MM-dd HH:mm"),
+                Meters = new System.Collections.Generic.List<Meter>
+                {
+                    new Meter { Name = "5 小时", Value = 94, ResetAt = Sources.Now + 15120 },
+                    new Meter { Name = "每周", Value = 24, ResetAt = Sources.Now + 21420 }
+                },
+                Models = new System.Collections.Generic.List<string> { "Gemini Neon (XHigh)", "Gemini Carbon (High)" }
+            };
+            dualDemo.Days[DateTime.Now.ToString("yyyy-MM-dd")] = saved.Days["2026-04-14"];
+            widget.ValuesSnapshot[0] = new Archive
+            {
+                Updated = Sources.Now, Unit = "%", Label = "5 小时", Value = 78,
+                Meters = new System.Collections.Generic.List<Meter>
+                {
+                    new Meter { Name = "5 小时", Value = 78, ResetAt = Sources.Now + 11200 },
+                    new Meter { Name = "每周", Value = 64, ResetAt = Sources.Now + 180000 }
+                }
+            };
+            widget.ValuesSnapshot[1] = dualDemo;
+            widget.ValuesSnapshot[2] = new Archive
+            {
+                Updated = Sources.Now, Unit = "%", Label = "每周", Value = 97,
+                Meters = new System.Collections.Generic.List<Meter>
+                {
+                    new Meter { Name = "5 小时", Value = 100, ResetAt = null },
+                    new Meter { Name = "每周", Value = 97, ResetAt = Sources.Now + 420000 }
+                }
+            };
+            widget.SlotsSnapshot[3] = Profile.Builtin("claude");
+            widget.ValuesSnapshot[3] = new Archive
+            {
+                Updated = Sources.Now, Unit = "%", Label = "5 小时", Value = 14,
+                Meters = new System.Collections.Generic.List<Meter>
+                {
+                    new Meter { Name = "5 小时", Value = 14, ResetAt = Sources.Now + 4800 },
+                    new Meter { Name = "每周", Value = 48, ResetAt = Sources.Now + 240000 }
+                }
+            };
+            widget.SetDockEdge(SnapEdge.None, false);
+            widget.SetCompactMode(false);
+            widget.SetRingStyle("A");
+            widget.UpdateLayout();
+            var dualWidgetBmp = new RenderTargetBitmap((int)widget.Width, (int)widget.Height, 96, 96, PixelFormats.Pbgra32);
+            dualWidgetBmp.Render(widget);
+            var dwEnc = new PngBitmapEncoder();
+            dwEnc.Frames.Add(BitmapFrame.Create(dualWidgetBmp));
+            using (var file = File.Create(Path.Combine(Path.GetDirectoryName(output), "Windows-dual-widget.png")))
+                dwEnc.Save(file);
+
+            var dualInsp = widget.Preview(dualDemo, "summary");
+            dualInsp.UpdateLayout();
+            var diBmp = new RenderTargetBitmap((int)dualInsp.Width, (int)dualInsp.Height, 96, 96, PixelFormats.Pbgra32);
+            diBmp.Render(dualInsp);
+            var diEnc = new PngBitmapEncoder();
+            diEnc.Frames.Add(BitmapFrame.Create(diBmp));
+            using (var file = File.Create(Path.Combine(Path.GetDirectoryName(output), "Windows-dual-inspector.png")))
+                diEnc.Save(file);
+
             ValidateEdgeClamp(widget);
             widget.Close();
             app.Shutdown();
